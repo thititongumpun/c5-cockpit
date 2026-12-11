@@ -1,5 +1,6 @@
 import featuresMd from "@docs/02-features.md?raw";
 import storeMd from "@docs/03-store-key.md?raw";
+import changelogMd from "@docs/04-changelog.md?raw";
 import { installerPanel, PUBLIC } from "./main";
 import { sections } from "./md";
 import "./style.css";
@@ -185,6 +186,10 @@ function home() {
       <a class="ghost" href="#/store">เปิดร้าน C5 ${icon.arrow}</a>
       <p class="fine">ใช้มือถือ Android หรือคอม กับสาย USB หนึ่งเส้น ติดตั้งครั้งเดียว อัปเดตเอง</p>
     </section>
+    <section class="now" id="now" hidden>
+      <div class="card" id="ver"></div>
+      <div class="card" id="apps"></div>
+    </section>
     <section class="route">
       <h2>เส้นทางติดตั้ง</h2>
       <div class="line">${STEPS.map((s, i) => station(i, s, i < store.step ? "done" : i === store.step ? "cur" : "next")).join("")}</div>
@@ -193,6 +198,25 @@ function home() {
       <h2>ทำอะไรได้บ้าง</h2>
       <div class="line">${feats.map((t, i) => `<a class="stn next" href="#/features/${i}"><span class="dot"></span><span class="nm"><b>${t}</b></span></a>`).join("")}</div>
     </section>`;
+}
+
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+const thDate = (iso: string) => new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+
+/** Home: latest C5 App version (api/version.json, written by the release) and the store list (store proxy /store-list). */
+async function fillNow() {
+  const get = (u: string) => fetch(u, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [v, apps] = await Promise.all([get("api/version.json"), __STORE_BASE__ ? get(`${__STORE_BASE__}/store-list`) : null]);
+  const ver = document.getElementById("ver"), list = document.getElementById("apps");
+  if (!ver || !list) return; // left the home page meanwhile
+  if (v?.versionName) ver.innerHTML = `<h2>C5 App รุ่นล่าสุด</h2><p class="big">${esc(String(v.versionName))}</p>
+    <p><a href="#/changelog">มีอะไรใหม่</a> · <a href="api/apk" download="c5-app-${esc(String(v.versionName))}.apk">ดาวน์โหลด APK</a>${repo ? ` · <a href="${repo}/releases" target="_blank" rel="noopener">ทุกเวอร์ชัน</a>` : ""}</p>`;
+  if (Array.isArray(apps) && apps.length) list.innerHTML = `<h2>แอปในร้าน C5</h2><table class="ver"><tr><th>แอป</th><th>เวอร์ชัน</th><th>ขนาด</th></tr>${
+    apps.map((a: { name: string; versionName: string; bytes: number; updated: string | null }) =>
+      `<tr><td>${esc(a.name)}</td><td>${esc(a.versionName)}${a.updated ? `<br><small>${thDate(a.updated)}</small>` : ""}</td><td>${a.bytes ? Math.round(a.bytes / 1048576) + " MB" : "–"}</td></tr>`).join("")
+  }</table><p class="fine">ลงจากในรถ: C5 App → ระบบ → เปิดร้าน</p>`;
+  ver.hidden = !ver.innerHTML; list.hidden = !list.innerHTML;
+  document.getElementById("now")!.hidden = !ver.innerHTML && !list.innerHTML;
 }
 
 function install() {
@@ -229,13 +253,14 @@ function doc(md: string, cls: string) {
 function render() {
   const [requested = "", sub] = location.hash.replace(/^#\/?/, "").split("/");
   const route = requested === "key" ? "store" : requested;
-  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "store" ? doc(storeMd, "store") : home();
+  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "store" ? doc(storeMd, "store") : route === "changelog" ? doc(changelogMd, "changelog") : home();
   app.replaceChildren(h(header(route) + `<div class="wrap">${page}</div>` + footer()));
   if (route === "install") {
     const extra = STEPS[store.step].extra;
     if (extra) document.getElementById("extra")!.append(extra());
   }
-  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
+  if (document.getElementById("now")) void fillNow();
+  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5", changelog: "มีอะไรใหม่" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5", changelog: "มีอะไรใหม่" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
   if (sub) document.getElementById("s" + sub)?.scrollIntoView();
 }
 

@@ -108,3 +108,10 @@ footer p { margin: 0 0 6px; }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
 .status:empty { display: none; }
 .figs.pair { grid-template-columns: repeat(2, minmax(0, 220px)); }
+.now { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin: 28px 0 0; }
+.now .card { padding: 16px 18px; border: 1px solid var(--rule); border-radius: 14px; background: var(--platform); }
+.now .card[hidden] { display: none; }
+.now h2 { margin: 0 0 6px; font-size: 18px; }
+.now .big { margin: 0 0 6px; font-size: 26px; font-weight: 700; color: var(--line-dk); }
+.now .ver { margin: 6px 0; }
+.now small { color: var(--ink-2); }
