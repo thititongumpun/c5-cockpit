@@ -201,7 +201,8 @@ function home() {
 }
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
-const thDate = (iso: string) => new Date(iso).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" });
+// Gregorian year: the changelog and the rest of the site write 2026, not the Thai default 2569.
+const thDate = (iso: string) => new Date(iso).toLocaleDateString("th-TH-u-ca-gregory", { day: "numeric", month: "short", year: "numeric" });
 
 /** Home: latest C5 App version (api/version.json, written by the release) and the store list (store proxy /store-list). */
 async function fillNow() {
@@ -211,10 +212,10 @@ async function fillNow() {
   if (!ver || !list) return; // left the home page meanwhile
   if (v?.versionName) ver.innerHTML = `<h2>C5 App รุ่นล่าสุด</h2><p class="big">${esc(String(v.versionName))}</p>
     <p><a href="#/changelog">มีอะไรใหม่</a> · <a href="api/apk" download="c5-app-${esc(String(v.versionName))}.apk">ดาวน์โหลด APK</a>${repo ? ` · <a href="${repo}/releases" target="_blank" rel="noopener">ทุกเวอร์ชัน</a>` : ""}</p>`;
-  if (Array.isArray(apps) && apps.length) list.innerHTML = `<h2>แอปในร้าน C5</h2><table class="ver"><tr><th>แอป</th><th>เวอร์ชัน</th><th>ขนาด</th></tr>${
+  if (Array.isArray(apps) && apps.length) list.innerHTML = `<h2>แอปในร้าน C5</h2><ul class="apps">${
     apps.map((a: { name: string; versionName: string; bytes: number; updated: string | null }) =>
-      `<tr><td>${esc(a.name)}</td><td>${esc(a.versionName)}${a.updated ? `<br><small>${thDate(a.updated)}</small>` : ""}</td><td>${a.bytes ? Math.round(a.bytes / 1048576) + " MB" : "–"}</td></tr>`).join("")
-  }</table><p class="fine">ลงจากในรถ: C5 App → ระบบ → เปิดร้าน</p>`;
+      `<li><b>${esc(a.name)}</b><span>${esc(a.versionName)}</span><small>${[a.bytes ? Math.round(a.bytes / 1048576) + " MB" : "", a.updated ? "อัปเดต " + thDate(a.updated) : ""].filter(Boolean).join(" · ")}</small></li>`).join("")
+  }</ul><p class="fine">ลงจากในรถ: C5 App → ระบบ → เปิดร้าน</p>`;
   ver.hidden = !ver.innerHTML; list.hidden = !list.innerHTML;
   document.getElementById("now")!.hidden = !ver.innerHTML && !list.innerHTML;
 }

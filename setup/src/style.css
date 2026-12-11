@@ -113,5 +113,11 @@ footer p { margin: 0 0 6px; }
 .now .card[hidden] { display: none; }
 .now h2 { margin: 0 0 6px; font-size: 18px; }
 .now .big { margin: 0 0 6px; font-size: 26px; font-weight: 700; color: var(--line-dk); }
-.now .ver { margin: 6px 0; }
 .now small { color: var(--ink-2); }
+.now { align-items: start; }
+.now .card { min-width: 0; }
+.apps { list-style: none; margin: 8px 0 10px; padding: 0; }
+.apps li { display: flex; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--rule); }
+.apps li:first-child { border-top: 0; }
+.apps span { font: 14px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.hero .ghost { text-decoration: none; }
