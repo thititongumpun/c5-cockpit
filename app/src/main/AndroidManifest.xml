@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- ย้ายหน้าต่าง (test): moveTaskToFront on another app's task (normal permission, JaecooApp declares it too) -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- #21 soft close: normal permission, no grant needed; only kills processes Android already treats as background -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <!-- development permission, granted over adb (tools/install.sh): used by the full-screen follow (gauge map) and DMS auto-off -->
+    <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
+    <!-- development permission, granted over adb (tools/install.sh): Capture's dumpsys sections; without it they are skipped -->
+    <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
+    <!-- development permission, granted over adb (tools/install.sh): re-adds the accessibility entry after a force-stop; without it nothing is healed -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+    <!-- API 30 package visibility: needed to read labels of media apps (YouTube etc.) -->
+    <queries>
+        <intent><action android:name="android.intent.action.MAIN" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.HOME" /></intent>
+        <package android:name="com.astrob.turbodog" />
+        <package android:name="com.desaysv.ivi.vds.navi" />
+        <package android:name="com.desaysv.ivi.vds.carlan" />
+        <package android:name="com.desaysv.meterinteraction" />
+        <package android:name="com.desaysv.ivi.vds.carinfo" />
+        <package android:name="com.desaysv.ivi.vds.sms" />
+        <package android:name="com.example.jaecooapp" />
+        <package android:name="com.example.jaecooassistant" />
+        <intent><action android:name="android.intent.action.VOICE_COMMAND" /></intent>
+        <intent><action android:name="turbodog.navigation.system.message" /></intent>
+        <intent><action android:name="lion.navigation.system.message" /></intent>
+        <intent><action android:name="AUTONAVI_STANDARD_BROADCAST_SEND" /></intent>
+        <intent><action android:name="AUTONAVI_STANDARD_BROADCAST_RECV" /></intent>
+        <intent><action android:name="chery.intent.action.NAVIGATION_STATE_CHANGED" /></intent>
+        <intent><action android:name="com.liontech.map.local.broad.action.status" /></intent>
+    </queries>
+    <application android:label="C5 App" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- #25 probe C: "Share" in Google Maps lists OJApp; the shared text is only logged -->
+        <activity android:name=".ShareActivity" android:enabled="${ownerOnly}" android:exported="true" android:label="C5 App (ทดสอบแชร์)"
+            android:theme="@android:style/Theme.NoDisplay" android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".PhoneShareActivity" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTop" android:taskAffinity="app.ojapp.share"
+            android:theme="@android:style/Theme.DeviceDefault.Dialog" />
+        <service android:name=".NotifProbeService" android:exported="true"
+            android:label="C5 App notification probe"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".InstallReceiver" android:exported="false" />
+        <receiver android:name=".Dock$BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- plan 069/070: our own Maps build (MAPS_GUIDE=1) sends its navinfo proto here; log only -->
+        <receiver android:name=".MapsGuide" android:exported="true">
+            <intent-filter>
+                <action android:name="app.ojapp.MAPS_GUIDE" />
+            </intent-filter>
+        </receiver>
+        <!-- plan 084: read-only car value probe, adb only (sender must hold DUMP) -->
+        <receiver android:name=".CarProbeReceiver" android:exported="true" android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="app.ojapp.CAR_PROBE" />
+            </intent-filter>
+        </receiver>
+        <!-- plan 112: Device Owner, set by cable: adb shell dpm set-device-owner app.ojapp/.DoAdmin -->
+        <receiver android:name=".DoAdmin" android:enabled="${ownerOnly}" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+        <!-- plan 112: adb-only way to give the Device Owner role back (sender must hold DUMP) -->
+        <receiver android:name=".DoReleaseReceiver" android:enabled="${ownerOnly}" android:exported="true" android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="app.ojapp.DO_RELEASE" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".MapSpikeService" android:exported="false" android:foregroundServiceType="location" />
+        <service android:name=".VoiceService" android:exported="false" android:foregroundServiceType="microphone" />
+        <service android:name=".LauncherTapService" android:exported="true"
+            android:label="C5 App launcher tap"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/launcher_tap" />
+        </service>
+    </application>
+</manifest>

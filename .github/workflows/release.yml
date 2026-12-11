@@ -1,0 +1,125 @@
+# Tag v0.2.<code> -> signed public APK on a GitHub Release + the setup page on GitHub Pages.
+# The github-pages environment must allow tag v0.2.* (Settings -> Environments -> github-pages -> Deployment branches and tags).
+# Secrets: C5_KEYSTORE_B64 (base64 of the keystore), C5_KEYSTORE_PASSWORD, C5_KEY_ALIAS, C5_KEY_PASSWORD.
+name: release
+on:
+  push:
+    tags: ["v0.2.*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Tag and secrets present
+        env:
+          KS_B64: ${{ secrets.C5_KEYSTORE_B64 }}
+          C5_KEYSTORE_PASSWORD: ${{ secrets.C5_KEYSTORE_PASSWORD }}
+          C5_KEY_ALIAS: ${{ secrets.C5_KEY_ALIAS }}
+          C5_KEY_PASSWORD: ${{ secrets.C5_KEY_PASSWORD }}
+        run: |
+          set +x
+          CODE=${GITHUB_REF_NAME##*.}
+          [[ $CODE =~ ^[0-9]+$ && $GITHUB_REF_NAME == "v0.2.$CODE" ]] || { echo "::error::tag must be v0.2.<digits>"; exit 1; }
+          # never fall back to a default debug key
+          [ -n "$KS_B64" ] && [ -n "$C5_KEYSTORE_PASSWORD" ] && [ -n "$C5_KEY_ALIAS" ] && [ -n "$C5_KEY_PASSWORD" ] \
+            || { echo "::error::C5_KEYSTORE_B64 / C5_KEYSTORE_PASSWORD / C5_KEY_ALIAS / C5_KEY_PASSWORD secret missing: not releasing"; exit 1; }
+          echo "CODE=$CODE" >> "$GITHUB_ENV"
+      - name: Setup page tests and build
+        working-directory: setup
+        run: npm ci && npm test && VITE_PUBLIC=1 npm run build
+      - name: App unit tests
+        run: ./gradlew testDebugUnitTest -PverCode="$CODE"
+      - name: Build signed APK
+        env:
+          KS_B64: ${{ secrets.C5_KEYSTORE_B64 }}
+          C5_KEYSTORE: ${{ runner.temp }}/c5.keystore
+          C5_KEYSTORE_PASSWORD: ${{ secrets.C5_KEYSTORE_PASSWORD }}
+          C5_KEY_ALIAS: ${{ secrets.C5_KEY_ALIAS }}
+          C5_KEY_PASSWORD: ${{ secrets.C5_KEY_PASSWORD }}
+        run: |
+          set +x
+          trap 'rm -f "$C5_KEYSTORE"' EXIT
+          printf %s "$KS_B64" | base64 -d > "$C5_KEYSTORE"
+          # expected signer = the key in the secret (also proves password and alias open it)
+          CERT=$(keytool -list -v -keystore "$C5_KEYSTORE" -storepass:env C5_KEYSTORE_PASSWORD -alias "$C5_KEY_ALIAS" \
+            | sed -n 's/^[[:space:]]*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+          [ -n "$CERT" ] || { echo "::error::cannot read the keystore secret"; exit 1; }
+          echo "CERT=$CERT" >> "$GITHUB_ENV"
+          ./gradlew --no-daemon assembleDebug -PverCode="$CODE"
+      - name: Check APK, write version.json
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          bc=app/build/generated/source/buildConfig/debug/app/ojapp/BuildConfig.java
+          grep -q -F 'PUBLIC = true' "$bc" || { echo "::error::not a public build (gradle.properties lacks public=true)"; exit 1; }
+          # the APK updates itself from this repo's releases
+          grep -q -F "PUBLIC_REPO = \"$GITHUB_REPOSITORY\"" "$bc" || { echo "::error::publicRepo in gradle.properties is not $GITHUB_REPOSITORY"; exit 1; }
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          certs=$("$apksigner" verify --print-certs "$apk")
+          if grep -q 'CN=Android Debug' <<<"$certs"; then echo "::error::APK signed with a debug key"; exit 1; fi
+          [ "$(sed -n 's/.*certificate SHA-256 digest: //p' <<<"$certs" | head -1)" = "$CERT" ] \
+            || { echo "::error::APK signer is not the C5_KEYSTORE key"; exit 1; }
+          # keep the page artifact small
+          [ "$(stat -c%s "$apk")" -lt 100000000 ] || { echo "::error::APK is 100 MB or more"; exit 1; }
+          M=app/build/outputs/apk/debug/output-metadata.json
+          VCODE=$(grep -o '"versionCode": *[0-9]*' "$M" | head -1 | grep -o '[0-9]*$')
+          NAME=$(grep -o '"versionName": *"[^"]*"' "$M" | head -1 | sed 's/.*: *"\(.*\)"/\1/')
+          [ "$VCODE" = "$CODE" ] && [ "v$NAME" = "$GITHUB_REF_NAME" ] || { echo "::error::APK version $VCODE/$NAME does not match the tag"; exit 1; }
+          mkdir out
+          cp "$apk" "out/ojapp-probe-$CODE.apk"
+          SHA=$(sha256sum "out/ojapp-probe-$CODE.apk" | cut -d' ' -f1)
+          # same line as tools/release.sh (Updater.parse)
+          printf '{"versionCode":%s,"versionName":"%s","apk":"ojapp-probe-%s.apk","sha256":"%s"}\n' "$CODE" "$NAME" "$CODE" "$SHA" > out/version.json
+      - name: Put APK and video into the page
+        run: |
+          mkdir -p setup/dist/api
+          cp "out/ojapp-probe-$CODE.apk" setup/dist/api/apk
+          cp out/version.json setup/dist/api/version.json
+          cp docs/media/adb-switch.mp4 setup/dist/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: out/
+          if-no-files-found: error
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: setup/dist
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: out
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "C5 App $GITHUB_REF_NAME" --generate-notes --draft
+          gh release upload "$GITHUB_REF_NAME" out/ojapp-probe-*.apk out/version.json --repo "$GITHUB_REPOSITORY" --clobber
+          # published only once both assets are on it, so cars never see a half release
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+  pages:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -1,0 +1,88 @@
+package app.ojapp
+
+import android.content.Context
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+
+/** Plan 087: texts and the snapshot body for the Worker's Telegram bot. Pure, unit-tested. */
+object TgText {
+    private val MONTHS = listOf("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")
+
+    private fun f1(v: Double) = "%.1f".format(Locale.US, v)
+
+    /** `ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4%`; missing kWh, cost or battery readings are left out. */
+    fun trip(t: Trip): String {
+        val parts = mutableListOf("ทริป ${f1(t.km)} กม.")
+        t.kwh?.let { parts += "${f1(it)} kWh" }
+        t.cost?.let { parts += "฿${Math.round(it)}" }
+        if (t.soc0 != null && t.soc1 != null) parts += "แบต ${f1(t.soc0)}→${f1(t.soc1)}%"
+        return parts.joinToString(" · ")
+    }
+
+    /** `พ.ย. 2026: 42 ทริป · 812 กม. · 118 kWh · ฿555` */
+    fun month(label: String, t: TripStore.Totals) =
+        "$label: ${t.count} ทริป · ${Math.round(t.km)} กม. · ${Math.round(t.kwh)} kWh · ฿${Math.round(t.cost)}"
+
+    /** The previous calendar month of [nowMs]: its start (inclusive), the start of this month (exclusive), "YYYY-MM" and the label. */
+    class Month(val fromMs: Long, val untilMs: Long, val key: String, val label: String)
+
+    fun prevMonth(nowMs: Long): Month {
+        val until = TripStore.startOfMonth(nowMs)
+        val from = TripStore.startOfMonth(until - 1)
+        val c = Calendar.getInstance().apply { timeInMillis = from }
+        val y = c.get(Calendar.YEAR); val m = c.get(Calendar.MONTH)
+        return Month(from, until, "%04d-%02d".format(Locale.US, y, m + 1), "${MONTHS[m]} $y")
+    }
+
+    /** Body of POST /status. Unknown values are JSON null; [last] = the newest saved trip. */
+    fun statusJson(ts: Long, soc: Double?, v12: Double?, tireMask: Int?, power: Int?, lat: Double?, lon: Double?, last: Trip?): String =
+        JSONObject().put("ts", ts).put("soc", soc ?: JSONObject.NULL).put("v12", v12 ?: JSONObject.NULL)
+            .put("tireMask", tireMask ?: JSONObject.NULL).put("power", power ?: JSONObject.NULL)
+            .put("lat", lat ?: JSONObject.NULL).put("lon", lon ?: JSONObject.NULL)
+            .put("lastTrip", last?.let { JSONObject().put("km", it.km).put("kwh", it.kwh ?: JSONObject.NULL).put("cost", it.cost ?: JSONObject.NULL).put("endMs", it.endMs) } ?: JSONObject.NULL)
+            .toString()
+}
+
+/** Plan 087 runtime: car snapshot and push messages to the Worker, all off the main thread, failures only logged. */
+object Tg {
+    private fun log(c: Context, what: String, err: String?) = ProbeLog.post(c, "tg", linkedMapOf("what" to what, "ok" to (err == null), "err" to err))
+
+    /** Blocking POST /status (call off the main thread). */
+    fun postStatus(c: Context) {
+        if (Edition.PUBLIC) return
+        val fix = RouteLine.lastFix
+        val lat = fix?.get(0) ?: EvStations.liveLat
+        val lon = fix?.get(1) ?: EvStations.liveLon
+        val body = TgText.statusJson(System.currentTimeMillis(), TripRecorder.socNow, Telemetry.v12, Telemetry.tireMask, Telemetry.power, lat, lon, TripRecorder.trips(c).firstOrNull())
+        log(c, "status", RouteLine.workerPost("/status", body).second)
+    }
+
+    /** Blocking POST /notify; true when the Worker sent it. */
+    private fun notify(c: Context, what: String, text: String): Boolean {
+        if (Edition.PUBLIC) return false
+        val err = RouteLine.workerPost("/notify", JSONObject().put("text", text).toString()).second
+        log(c, what, err)
+        return err == null
+    }
+
+    /** Main thread, after every power change: car off sends the snapshot; READY sends last month's totals once. */
+    fun onPower(c: Context, mode: Int) {
+        if (mode == 1) Thread { try { postStatus(c) } catch (_: Throwable) {} }.start()
+        else if (mode == 2 && Prefs.tgNotify(c)) monthly(c)
+    }
+
+    private fun monthly(c: Context) {
+        val m = TgText.prevMonth(System.currentTimeMillis())
+        if (Prefs.tgMonthSent(c) == m.key) return
+        val totals = TripStore.totals(TripRecorder.trips(c), m.fromMs, m.untilMs)
+        if (totals.count == 0) { Prefs.setTgMonthSent(c, m.key); return }
+        Thread { try { if (notify(c, "month", TgText.month(m.label, totals))) Prefs.setTgMonthSent(c, m.key) } catch (_: Throwable) {} }.start()
+    }
+
+    /** Main thread, from [TripRecorder.end] once a car-off trip is saved. */
+    fun tripSaved(c: Context, t: Trip) {
+        if (!Prefs.tgNotify(c)) return
+        Thread { try { notify(c, "trip", TgText.trip(t)) } catch (_: Throwable) {} }.start()
+    }
+}

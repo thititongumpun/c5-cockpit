@@ -1,0 +1,54 @@
+package app.ojapp
+
+import android.content.Intent
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.provider.Settings
+
+internal fun MainActivity.systemView() = screen {
+        val notif = button(false, { "Notification access" }, { "✗" }) { openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        val overlay = button(false, { "Overlay permission" }, { "✗" }) { openSettings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) }
+        val ok = Ui.text(context, "✓ สิทธิ์ครบ", 27f, p.muted, bold = true).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(22), 0, 0, 0); background = Ui.box(0, dp(20), dp(2), p.line) }
+        val microgBtn = col {
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.box(p.warnBg, dp(20))
+            setPadding(dp(20), dp(6), dp(20), dp(6))
+            addView(Ui.text(context, "แก้สิทธิ์ตำแหน่ง microG (ขาด)", 22f, p.warnInk, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(Ui.text(context, MicrogCheck.HELP_TEXT, 16f, p.warnInk).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }, lp(-1, -2, top = 2))
+            setOnClickListener { setStatus(MicrogCheck.openSelfCheck(this@systemView)) }
+        }
+        refresh += {
+            notif.visibility = if (notifOk()) View.GONE else View.VISIBLE
+            overlay.visibility = if (overlayOk()) View.GONE else View.VISIBLE
+            ok.visibility = if (notifOk() && overlayOk()) View.VISIBLE else View.GONE
+            microgBtn.visibility = if (microgMissing()) View.VISIBLE else View.GONE
+        }
+        val perms = line { addView(notif, lp(0, -1, 1f)); addView(overlay, lp(0, -1, 1f, left = 8)); addView(ok, lp(0, -1, 1f)) }
+        column("ตั้งค่า", 0,
+            perms,
+            microgBtn,
+            owner(OwnerRow.AUTO_UPLOAD) { switchRow("Auto upload", { Prefs.autoUpload(context) }) { Prefs.setAutoUpload(context, !Prefs.autoUpload(context)); AutoUpload.kick("toggle") } },
+            button(false, { "พื้นที่เก็บ" }, { storage.storageNote }) { storage.inspectStorage() },
+            owner(OwnerRow.BACKUP) { button(false, { "Backup" }, { Prefs.backupAt(context).let { if (it == 0L) "ยังไม่เคย" else java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("th")).format(it) } }) {
+                setStatus("กำลังสำรอง…")
+                Thread { val r = try { Backup.upload(this@systemView) } catch (t: Throwable) { "สำรองไม่สำเร็จ: $t" }; handler.post { setStatus(r) } }.start()
+            } },
+            button(false, { "แอป" }, { "ติดตั้ง / อัปเดตแอปในรถ" }) { store.pickStoreApps() },
+        )
+        column("Wi-Fi", 40,
+            button(false, { "เลือก Wi-Fi" }, { "${WifiWatch.saved(context).size} saved" }) { wifi.pickWifi() },
+            button(false, { "Wi-Fi auto-join: clear" }, { "${WifiWatch.saved(context).size} saved" }) { setStatus(WifiWatch.forgetAll(context)) },
+        )
+        column("ก่อนเข้าศูนย์", 40,
+            button(false, { "ก่อนเข้าศูนย์" }, { "คืนค่ารถทั้งหมดที่ C5 App เปลี่ยน" }) { askServiceEnter() },
+            button(false, { "กลับมาใช้" }, { if (Prefs.serviceMode(context)) "โหมดก่อนเข้าศูนย์: เปิดอยู่" else "" }) {
+                setStatus(ServiceMode.leave(this@systemView).lineSequence().first())
+            },
+            owner(OwnerRow.HIDE_CAR_MAPS) { switchRow("ซ่อนแผนที่เดิมของรถ", { DeviceOwner.mapsHidden(context) }) { setStatus(DeviceOwner.setMapsHidden(context, !DeviceOwner.mapsHidden(context), "switch")) } },
+            owner(OwnerRow.DEVICE_OWNER) { button(false, { "Device Owner" }, { DeviceOwner.label(DeviceOwner.isOwner(context), DeviceOwner.hidden(context).count { it.value }) }) {
+                if (!DeviceOwner.isOwner(this@systemView)) setStatus("ตั้งด้วยสาย: tools/install.sh --owner หรือหน้าเว็บติดตั้ง")
+                else ask("ปลด Device Owner?", "C5 App จะแสดงแผนที่เดิมของรถทั้งหมด แล้วเลิกเป็น Device Owner · จะตั้งใหม่ได้ต้องเสียบสายเท่านั้น", "ปลด") { setStatus(DeviceOwner.release(this@systemView, "button")) }
+            } },
+        )
+}

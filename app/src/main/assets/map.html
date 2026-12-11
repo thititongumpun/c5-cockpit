@@ -1,0 +1,738 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#0b0f17}
+  /* the window always covers all of display 2; the cluster only shows the gauge box (1290,0 600x530 = Prefs.GAUGE_*) unless
+     it is in full screen. Resizing the window instead made the WebView scale the old layout (car point fell off screen) */
+  /* box: 720 px tall, not 530: the cluster shows our window below the 530 px line too (under its music card), and that strip
+     was the dark page background, the map looked cut square (owner photo IMG_1484). The car point stays at 371 px (cy()). */
+  #v{position:absolute;left:1290px;top:0;width:600px;height:100%;overflow:hidden}
+  .full #v{left:0;width:100%;height:100%}
+  /* oversized square, rotated around the car point so corners never show while heading-up; sized by fit() for the box or full screen */
+  #m{position:absolute;width:960px;height:960px;left:calc(50% - 480px);top:calc(70% - 480px);background:#0b0f17;z-index:0}
+  #car{position:absolute;left:50%;top:371px;transform:translate(-50%,-50%)}
+  .full #car{top:70%}
+  #car{overflow:visible;--car:#4da3ff;--ol:#091322;--bm:#fff;--bs:#0b1220;--bo:.75;--st:#d7e4ff}
+  /* plan 061: white cones with a dark edge; the old amber matched the yellow major roads (owner IMG_1541) */
+  body.light #car{--bm:#fff;--bs:#1c2530;--bo:.9;--st:#46505f}
+  #car .body{fill:var(--car)}
+  #car .ol{stroke:var(--ol)}
+  #car .beam,#car .streak,#car .streak2{opacity:0;transition:opacity .15s}
+  #car .beam path{fill:var(--bm);fill-opacity:.55;stroke:var(--bs);stroke-opacity:.55;stroke-width:.8;stroke-linejoin:round}
+  #car .streak,#car .streak2{fill:none;stroke:var(--st);stroke-width:1.6;stroke-linecap:round}
+  #car .hl{opacity:.8;transition:opacity .15s}
+  #car .tl{opacity:.4;transition:opacity .15s}
+  #car.parked .hl{opacity:.18}
+  #car.parked .tl,#car.fast .tl{opacity:1;fill:#ff4a4a}
+  #car.fast .hl{opacity:1}
+  #car.fast .beam{opacity:var(--bo)}
+  #car.fast .streak,#car.vfast .streak{opacity:.7}
+  #car.vfast .streak2{opacity:.55}
+  /* box only: fade the square map into the cluster background so its corners don't show (owner photo IMG_1473) */
+  #fade{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;
+    background:radial-gradient(ellipse 70% 60% at 50% 40%,rgba(11,15,23,0) 60%,#0b0f17 100%)}
+  /* day: only the outer rim, near-white (owner photo IMG_1481: the wider grey-blue fade made the box look dark) */
+  .light #fade{background:radial-gradient(ellipse 78% 65% at 50% 40%,rgba(238,242,246,0) 78%,#eef2f6 100%)}
+  .full #fade{display:none}
+  /* night: OSM land (lum ~.94) and white roads (1.0) are too close for invert/contrast (both went black, car photo 2026-11-23).
+     #night maps luminance by table (land dark, roads gray, labels white) and adds R-B so orange/yellow major roads light up */
+  .leaflet-tile{filter:url(#night)}
+  .light .leaflet-tile{filter:none} /* car in day mode: plain OSM colours */
+  .light #m{background:#f2efe9} /* day mode: an unloaded tile shows as plain OSM land, not a black square (I12) */
+  /* offline vector layer (plan 009, body.vec) draws its own night/day colours: no night filter on its canvases */
+  body.vec .leaflet-tile{filter:none}
+  body.vec:not(.light) #m{background:#232f40}
+  /* #25 route line: SVG paths in their own pane above the tiles; CSS beats Leaflet's stroke attribute.
+     plan 025: night blue is as bright as the yellow vector roads (contrast 1.08), so a dark casing carries it */
+  .route{stroke:#3fa9ff;stroke-opacity:1;stroke-linecap:round;stroke-linejoin:round}
+  .light .route{stroke:#1a73e8}
+  .route-case{stroke:#0b1220;stroke-opacity:1;stroke-linecap:round;stroke-linejoin:round}
+  .light .route-case{stroke:#0d3c8a}
+  #band{position:absolute;left:calc(50% - 32px);width:64px;height:8px;border-radius:4px;background:#33d17a;box-shadow:0 0 0 2px rgba(5,7,11,.75);display:none;transform:translateY(-50%)}
+  /* 036: pill on the car axis ahead of the car; the box is round on the cluster, corners are cut (owner photo IMG_1518) */
+  #turn{position:absolute;left:50%;transform:translate(-50%,-50%);z-index:2;display:none;align-items:center;gap:8px;height:60px;padding:6px 20px 6px 8px;border:3px solid #e8edf2;border-radius:39px;background:#05070b;box-shadow:0 0 0 3px rgba(0,0,0,.5);white-space:nowrap;font:700 30px/1 system-ui,"Noto Sans Thai",sans-serif;color:#fff}
+  .full #turn{display:none!important} /* #85: the car draws its own nav card top-centre in full screen */
+  #turn.near{border-color:#33d17a}
+  /* #107: Maps' next step ("แล้ว ↰") after the distance, only while Maps showed it for this turn */
+  #turn-then{display:none;align-items:center;gap:4px;margin-left:6px;padding-left:12px;border-left:2px solid #5a6472;font-size:24px;color:#cfd6de}
+  #turn-then svg{width:34px;height:34px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  /* #107: lanes of the junction under the pill (above it when near, the car is below); lanes to use white, the others gray */
+  #lanes{display:none;position:absolute;left:50%;top:100%;margin-top:8px;gap:4px;padding:4px 6px;border-radius:12px;background:#05070b;box-shadow:0 0 0 2px rgba(0,0,0,.5);transform-origin:50% 0;transform:translateX(-50%)}
+  #turn.near #lanes{top:auto;bottom:100%;margin:0 0 8px;transform-origin:50% 100%}
+  #lanes svg,#fg-lanes svg{width:26px;height:34px;fill:none;stroke:#5a6472;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  #lanes svg.on,#fg-lanes svg.on{stroke:#fff}
+  /* 074: next step + lanes in full screen (the car draws the current turn itself), right of the road, mirror of .full #search */
+  #fguide{display:none}
+  .full #fguide.on{display:flex;flex-direction:column;align-items:flex-start;gap:8px;position:absolute;left:calc(50% + 100px);top:calc(70% - 125px);transform:scale(1.25);transform-origin:0 0;z-index:2}
+  #fg-then{display:none;align-items:center;gap:6px;padding:6px 16px;border:3px solid #e8edf2;border-radius:30px;background:#05070b;font:700 26px/1 system-ui,"Noto Sans Thai",sans-serif;color:#fff}
+  #fg-then svg{width:34px;height:34px;fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  #fg-lanes{display:none;gap:4px;padding:4px 6px;border-radius:12px;background:#05070b;box-shadow:0 0 0 2px rgba(0,0,0,.5);transform-origin:0 0}
+  #turn img{display:block;width:60px;height:60px;filter:brightness(0) invert(1) drop-shadow(1.5px 0 0 #fff) drop-shadow(-1.5px 0 0 #fff) drop-shadow(0 1.5px 0 #fff) drop-shadow(0 -1.5px 0 #fff)} /* white silhouette, thickened */
+  #attr{position:absolute;right:4px;bottom:2px;font:10px sans-serif;color:#667}
+  /* #34: EV station pins counter-rotated like the car marker, box-view nearest badge, full-screen labels */
+  .ev-pin-wrap{background:none;border:none}
+  .ev-pin-rot{position:relative;width:0;height:0;transform-origin:0 0}
+  .ev-pin{position:absolute;transform:translate(-50%,-50%);border-radius:50%;box-shadow:0 0 0 3px rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center}
+  .ev-pin.dc{width:34px;height:34px;background:#FFC94A}
+  .ev-pin.ac{width:24px;height:24px;background:#7FD99A}
+  .ev-lbl{display:none;position:absolute;left:22px;top:0;transform:translateY(-50%);background:rgba(5,6,7,.88);color:#E2E5E3;padding:4px 10px;border-radius:8px;font:600 18px/1.2 system-ui,"Noto Sans Thai",sans-serif;white-space:nowrap}
+  .full .ev-lbl{display:inline-block}
+  /* top-left under the vignette: the bottom of the box is covered by the car's "hold O" hint and music card (owner photos 2026-11-24); the turn arrow badge sits top-right (#68) */
+  #ev-badge{position:absolute;left:12px;top:140px;max-width:190px;box-sizing:border-box;flex-wrap:wrap;row-gap:2px;background:rgba(5,6,7,.86);border:2px solid #FFC94A;border-radius:14px;padding:8px 14px;font:700 24px/1.2 system-ui,"Noto Sans Thai",sans-serif;color:#E2E5E3;display:none;gap:10px;align-items:center;white-space:nowrap;overflow:hidden}
+  #ev-badge{left:auto;right:calc(50% + 28px);top:auto;bottom:327px;max-width:168px;padding:6px 10px;font-size:20px} /* 036: inside the round box, left of the car */
+  #ev-badge span{max-width:100%}
+  .full #ev-badge{display:none!important}
+  /* 078: speed-limit sign right of the car (mirror of #ev-badge); red fill while 5+ km/h over */
+  #limit{display:none;position:absolute;left:calc(50% + 28px);bottom:327px;z-index:2;width:64px;height:64px;box-sizing:border-box;border-radius:50%;background:#fff;border:7px solid #d32f2f;color:#111;font:800 28px/50px system-ui,sans-serif;text-align:center}
+  #limit.over{background:#d32f2f;color:#fff}
+  .full #limit{display:none!important}
+  /* full screen only: the 3 nearest stations, bottom-right (owner 2026-11-25: pins alone say nothing until you are close) */
+  #ev-near{display:none;position:absolute;right:28px;bottom:120px;min-width:300px;max-width:440px;background:rgba(5,6,7,.86);
+    border-radius:16px;padding:10px 16px;font:600 22px/1.35 system-ui,"Noto Sans Thai",sans-serif;color:#E2E5E3}
+  .full #ev-near.on{display:block}
+  #ev-near div{display:flex;gap:10px;white-space:nowrap}
+  #ev-near .k{min-width:84px;font-weight:800}
+  #ev-near .n{flex:1;overflow:hidden;text-overflow:ellipsis;color:#C9CED2}
+  #ev-near .d{font-variant-numeric:tabular-nums}
+  /* 039: destination search card (mock plans/039-search-status-mock.html): BOX = one line under the car inside the circle, FULL = left of the road */
+  #search{position:absolute;left:50%;top:400px;transform:translateX(-50%);z-index:2;max-width:330px;box-sizing:border-box;padding:7px 14px 11px;border:2px solid #3fa9ff;border-radius:14px;background:rgba(5,6,7,.9);color:#fff;font:700 20px/1.2 system-ui,"Noto Sans Thai",sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none}
+  .full #search{left:auto;right:calc(50% + 100px);top:calc(70% - 125px);transform:scale(1.25);transform-origin:100% 0;max-width:260px}
+  /* 082: which route the blue line is (TomTom) and whether it agrees with Maps; box view = small, top centre inside the round window */
+  #rtag{display:none;position:absolute;left:50%;top:120px;transform:translateX(-50%);z-index:2;box-sizing:border-box;padding:3px 10px;border:2px solid #3fa9ff;border-radius:12px;background:rgba(5,6,7,.9);color:#fff;font:700 16px/1.2 system-ui,"Noto Sans Thai",sans-serif;white-space:nowrap}
+  #rtag.mismatch{border-color:#FFC94A}
+  .full #rtag{left:calc(50% + 100px);top:calc(70% + 10px);transform:scale(1.25);transform-origin:0 0}
+  #search span{font-weight:400;color:#c5ced8}
+  #search i{position:absolute;left:0;bottom:0;height:5px;background:#3fa9ff}
+  #search.busy i{animation:pulse 1s ease-in-out infinite alternate}
+  #search.found{border-color:#33d17a} #search.found i{background:#33d17a}
+  #search.fail{border-color:#FFC94A} #search.fail i{display:none}
+  @keyframes pulse{from{opacity:.45}to{opacity:1}}
+  /* plan 107: junction picture (offline vector map only). The real map keeps drawing underneath; everything outside #jv-frame is dimmed. */
+  #jv{display:none;position:absolute;left:0;top:0;width:100%;height:100%;z-index:3;pointer-events:none}
+  body.jv #jv{display:block}
+  body.jv #turn,body.jv #band,body.jv #limit,body.jv #ev-badge,body.jv #search,body.jv #fguide,body.jv #rtag,body.jv #ev-near{display:none!important}
+  body.jv #car{z-index:4}
+  #jv-frame{position:absolute;box-sizing:border-box;border-radius:18px;box-shadow:0 0 0 2000px rgba(8,14,18,.93),inset 0 0 0 2px #526773}
+  .light #jv-frame{box-shadow:0 0 0 2000px rgba(238,242,246,.95),inset 0 0 0 2px #7a8b99}
+  /* Google mode: the Maps Static image (north-up, 640 CSS px at the junction's zoom) turned with the frame and cut to it */
+  #jv-g{display:none;position:absolute;left:0;top:0;width:100%;height:100%}
+  #jv-img{position:absolute;width:640px;height:640px}
+  #jv-gattr{position:absolute;font:400 13px/1 system-ui,sans-serif;color:#fff;opacity:.75}
+  .light #jv-gattr{color:#101c24}
+  #jv-svg{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible}
+  #jv-svg .route,#jv-svg .route-case,#jv-svg .jv-road,#jv-svg .jv-dash,#jv-svg .jv-use,#jv-svg .jv-lane{fill:none}
+  #jv-svg .route{stroke:#19d3e6} #jv-svg .route-case{stroke:#052b33}
+  #jv-svg .route-arrow{fill:#19d3e6;stroke:#052b33;stroke-width:3;stroke-linejoin:round}
+  #jv-svg .jv-road{stroke:#3d4a59;stroke-linejoin:round} .light #jv-svg .jv-road{stroke:#2b323a}
+  #jv-svg .jv-dash{stroke:#fff;stroke-width:2.5;stroke-dasharray:14 18;stroke-opacity:.9}
+  #jv-svg .jv-use{stroke:#ffd84a;stroke-opacity:.7;stroke-linecap:butt;stroke-linejoin:round}
+  #jv-svg .jv-lane{stroke:#7d8894;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round} #jv-svg .jv-lane.on{stroke:#fff}
+  #jv-bar{position:absolute;box-sizing:border-box;padding:6px 16px 4px;border-radius:18px 18px 0 0;background:rgba(23,45,57,.93);color:#fff;font:700 24px/1.15 system-ui,"Noto Sans Thai",sans-serif;overflow:hidden;white-space:nowrap}
+  .light #jv-bar{background:rgba(255,255,255,.95);color:#101c24}
+  #jv-bar b{font-size:34px;margin-right:12px}
+  #jv-bar i{display:block;font:400 19px/1.2 system-ui,"Noto Sans Thai",sans-serif;opacity:.85;overflow:hidden;text-overflow:ellipsis}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><filter id="night" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><!-- region = the tile: the default 10% margin got alpha 1 from "s" and drew a black frame round every tile (grid) -->
+<feColorMatrix in="SourceGraphic" type="matrix" values=".2126 .7152 .0722 0 0  .2126 .7152 .0722 0 0  .2126 .7152 .0722 0 0  0 0 0 1 0" result="l"/>
+<feComponentTransfer in="l" result="b"><feFuncR type="table" tableValues="0.97 0.97 0.97 0.97 0.97 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.85 0.85 0.85 0.85 0.85 0.84 0.83 0.82 0.81 0.8 0.79 0.78 0.77 0.76 0.75 0.73 0.72 0.71 0.7 0.69 0.68 0.67 0.66 0.65 0.64 0.63 0.62 0.61 0.6 0.59 0.58 0.57 0.56 0.55 0.54 0.53 0.52 0.5 0.49 0.48 0.47 0.46 0.45 0.45 0.44 0.44 0.44 0.44 0.43 0.43 0.43 0.42 0.42 0.42 0.42 0.41 0.41 0.41 0.4 0.4 0.4 0.4 0.39 0.39 0.39 0.38 0.38 0.38 0.38 0.37 0.37 0.37 0.36 0.36 0.36 0.36 0.35 0.35 0.35 0.34 0.34 0.34 0.33 0.33 0.33 0.33 0.32 0.32 0.32 0.31 0.31 0.31 0.31 0.3 0.3 0.3 0.29 0.29 0.29 0.29 0.28 0.28 0.27 0.27 0.26 0.26 0.25 0.24 0.24 0.23 0.23 0.22 0.21 0.21 0.2 0.2 0.19 0.19 0.18 0.17 0.17 0.16 0.16 0.16 0.15 0.15 0.15 0.15 0.15 0.14 0.14 0.14 0.14 0.14 0.13 0.13 0.13 0.13 0.13 0.12 0.12 0.12 0.12 0.12 0.11 0.11 0.15 0.24 0.32 0.41 0.5 0.55 0.56 0.56 0.57 0.57 0.58 0.58"/><feFuncG type="table" tableValues="0.97 0.97 0.97 0.97 0.97 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.85 0.85 0.85 0.85 0.85 0.84 0.83 0.82 0.81 0.8 0.79 0.78 0.77 0.76 0.75 0.73 0.72 0.71 0.7 0.69 0.68 0.67 0.66 0.65 0.64 0.63 0.62 0.61 0.6 0.59 0.58 0.57 0.56 0.55 0.54 0.53 0.52 0.5 0.49 0.48 0.47 0.46 0.45 0.45 0.44 0.44 0.44 0.44 0.43 0.43 0.43 0.42 0.42 0.42 0.42 0.41 0.41 0.41 0.4 0.4 0.4 0.4 0.39 0.39 0.39 0.38 0.38 0.38 0.38 0.37 0.37 0.37 0.36 0.36 0.36 0.36 0.35 0.35 0.35 0.34 0.34 0.34 0.33 0.33 0.33 0.33 0.32 0.32 0.32 0.31 0.31 0.31 0.31 0.3 0.3 0.3 0.29 0.29 0.29 0.29 0.28 0.28 0.27 0.27 0.26 0.26 0.25 0.24 0.24 0.23 0.23 0.22 0.21 0.21 0.2 0.2 0.19 0.19 0.18 0.17 0.17 0.16 0.16 0.16 0.15 0.15 0.15 0.15 0.15 0.14 0.14 0.14 0.14 0.14 0.13 0.13 0.13 0.13 0.13 0.12 0.12 0.12 0.12 0.12 0.11 0.11 0.15 0.24 0.32 0.41 0.5 0.55 0.56 0.56 0.57 0.57 0.58 0.58"/><feFuncB type="table" tableValues="0.97 0.97 0.97 0.97 0.97 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.96 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.95 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.94 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.93 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.92 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.91 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.9 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.89 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.88 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.87 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.86 0.85 0.85 0.85 0.85 0.85 0.84 0.83 0.82 0.81 0.8 0.79 0.78 0.77 0.76 0.75 0.73 0.72 0.71 0.7 0.69 0.68 0.67 0.66 0.65 0.64 0.63 0.62 0.61 0.6 0.59 0.58 0.57 0.56 0.55 0.54 0.53 0.52 0.5 0.49 0.48 0.47 0.46 0.45 0.45 0.44 0.44 0.44 0.44 0.43 0.43 0.43 0.42 0.42 0.42 0.42 0.41 0.41 0.41 0.4 0.4 0.4 0.4 0.39 0.39 0.39 0.38 0.38 0.38 0.38 0.37 0.37 0.37 0.36 0.36 0.36 0.36 0.35 0.35 0.35 0.34 0.34 0.34 0.33 0.33 0.33 0.33 0.32 0.32 0.32 0.31 0.31 0.31 0.31 0.3 0.3 0.3 0.29 0.29 0.29 0.29 0.28 0.28 0.27 0.27 0.26 0.26 0.25 0.24 0.24 0.23 0.23 0.22 0.21 0.21 0.2 0.2 0.19 0.19 0.18 0.17 0.17 0.16 0.16 0.16 0.15 0.15 0.15 0.15 0.15 0.14 0.14 0.14 0.14 0.14 0.13 0.13 0.13 0.13 0.13 0.12 0.12 0.12 0.12 0.12 0.11 0.11 0.15 0.24 0.32 0.41 0.5 0.55 0.56 0.56 0.57 0.57 0.58 0.58"/></feComponentTransfer>
+<feColorMatrix in="SourceGraphic" type="matrix" values="1.1 0 -1.1 0 -.1  1.1 0 -1.1 0 -.1  1.1 0 -1.1 0 -.1  0 0 0 0 1" result="s"/>
+<feComposite in="b" in2="s" operator="arithmetic" k1="0" k2="1" k3="1" k4="0"/>
+</filter></svg>
+<div id="v">
+<div id="m"></div>
+<div id="fade"></div>
+<div id="band"></div>
+<div id="turn"><img id="turn-img"><span id="turn-dist"></span><span id="turn-then">แล้ว<svg viewBox="0 0 24 24"><path id="then-path"/></svg></span><div id="lanes"></div></div>
+<svg id="car" width="64" height="141" viewBox="-20 -44 40 88"></svg>
+<div id="ev-badge"></div>
+<div id="limit"></div>
+<div id="ev-near"></div>
+<div id="search"></div>
+<div id="fguide"><span id="fg-then">แล้ว<svg viewBox="0 0 24 24"><path id="fg-then-path"/></svg></span><div id="fg-lanes"></div></div>
+<div id="rtag"></div>
+<div id="jv"><div id="jv-g"><img id="jv-img" alt=""><span id="jv-gattr">Map data ©Google</span></div><div id="jv-frame"></div><svg id="jv-svg"></svg><div id="jv-bar"></div></div>
+<div id="attr">© OpenStreetMap</div>
+</div>
+<script src="leaflet.js"></script>
+<script src="protomaps-leaflet.js"></script>
+<script src="vec-style.js"></script>
+<script>
+function olog(s) { console.log('ojlog ' + s); }
+var map = L.map('m', {zoomControl:false, attributionControl:false, inertia:false, fadeAnimation:false,
+  zoomAnimation:false, markerZoomAnimation:false, dragging:false, keyboard:false, scrollWheelZoom:false})
+  .setView([13.7563, 100.5018], 17);
+// ?tiles=offline (set by MapSpikeService when the downloaded Thailand file exists and the switch is on): vector tiles read from the app's
+// range-served file, drawn by protomaps-leaflet with the custom look in vec-style.js. Otherwise OSM raster.
+var offline = location.search.indexOf('tiles=offline') >= 0, vecDark = null, tiles;
+function applyVec(dark) {
+  if (dark === vecDark) return;
+  vecDark = dark;
+  var s = vecStyle(dark);
+  tiles.paintRules = s.paint; tiles.labelRules = s.label; tiles.backgroundColor = s.bg;
+  tiles.clearLayout(); tiles.rerenderTiles(); // new label rules need a fresh labeler; redraw what is on screen
+}
+if (offline) {
+  document.body.classList.add('vec');
+  document.getElementById('attr').textContent = 'Protomaps © OpenStreetMap';
+  // maxDataZoom 13 = tools/build-map.sh default (z14 is 440 MiB for Thailand); z14..z19 over-zoom the z13 tiles
+  // WebView 95 in the car fails every intercepted fetch that carries a Range header (net::ERR_FAILED, 2026-11-26):
+  // move the range into ?r= so MapSpikeService answers a plain 200 slice
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (u, o) => {
+    if (typeof u === 'string' && u.endsWith('/tiles/thailand.pmtiles')) {
+      const r = o && o.headers ? new Headers(o.headers).get('range') : null;
+      return realFetch(u + '?r=' + encodeURIComponent(r || ''), {signal: o && o.signal, cache: 'no-store'});
+    }
+    return realFetch(u, o);
+  };
+  tiles = protomapsL.leafletLayer({url: location.origin + '/tiles/thailand.pmtiles', lang: 'th', maxDataZoom: 13, maxZoom: 19, keepBuffer: 2});
+  applyVec(true);
+  tiles.addTo(map);
+} else {
+  // shortcut: OSM's own tile server is for light use only (one car, a test); the offline file replaces it once downloaded
+  tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, keepBuffer:2}).addTo(map);
+}
+var v = document.getElementById('v'), m = document.getElementById('m'), band = document.getElementById('band');
+// car point: 70% down in full screen, 371 px in the box (where it sat in the old 530 px box)
+function cy() { return document.body.classList.contains('full') ? v.clientHeight * 0.7 : 371; }
+// half-side = car point to the farthest corner of the view; refit on box <-> full screen
+function fit() {
+  var w = v.clientWidth, h = v.clientHeight, y0 = cy(), r = Math.ceil(Math.sqrt(Math.pow(w / 2, 2) + Math.pow(Math.max(y0, h - y0), 2))) + 2;
+  m.style.width = m.style.height = 2 * r + 'px';
+  m.style.left = (w / 2 - r) + 'px'; m.style.top = (y0 - r) + 'px';
+  map.invalidateSize({animate:false});
+  if (jv) { jvPrepare(jv); jvRender(); jvFramed = false; }
+  if (cur) draw(cur);
+}
+// called from MapSpikeService when the cluster enters (true) or leaves (false) full screen
+function setFull(f) { document.body.classList.toggle('full', f); fit(); updateEvNear(cur, true); }
+var turn = document.getElementById('turn'), turnImg = document.getElementById('turn-img'), hasArrow = false;
+var cur = null, from = null, to = null, t0 = 0, dt = 1000, raf = 0, lastStep = 0;
+
+// I12 diagnosis: one summary row per 30 s with tile activity, plus edge-triggered rows
+var tl = {req:0, ok:0, err:0, t0:0, maxMs:0, lastErr:''};
+tiles.on('tileloadstart', function () { tl.req++; });
+tiles.on('tileload', function () { tl.ok++; });
+tiles.on('tileerror', function (e) { tl.err++; tl.lastErr = e.coords.z + '/' + e.coords.x + '/' + e.coords.y; });
+tiles.on('loading', function () { tl.t0 = performance.now(); });
+tiles.on('load', function () { if (tl.t0) { tl.maxMs = Math.max(tl.maxMs, Math.round(performance.now() - tl.t0)); tl.t0 = 0; } });
+setInterval(function () {
+  if (!tl.req && !tl.err) return;
+  olog('tiles req=' + tl.req + ' ok=' + tl.ok + ' err=' + tl.err + ' maxMs=' + tl.maxMs + ' z=' + map.getZoom() + (tl.lastErr ? ' lastErr=' + tl.lastErr : ''));
+  tl.req = tl.ok = tl.err = tl.maxMs = 0; tl.lastErr = '';
+}, 30000);
+// "blank" = no loaded tile (any level, incl. scaled old ones) under the car point or 200 px ahead of it
+function covered(x, y) {
+  var a = m.querySelectorAll('.leaflet-tile-loaded'); // img (OSM) or canvas (offline vector)
+  for (var i = 0; i < a.length; i++) { var r = a[i].getBoundingClientRect(); if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return true; }
+  return false;
+}
+var blankAt = 0;
+setInterval(function () {
+  if (!cur) return;
+  var c = document.getElementById('car').getBoundingClientRect(), x = c.left + c.width / 2, y = c.top + c.height / 2;
+  var ok = covered(x, y) && covered(x, y - 200), now = performance.now();
+  if (!ok && !blankAt) { blankAt = now; olog('blank start z=' + map.getZoom()); }
+  else if (ok && blankAt) { olog('blank end ms=' + Math.round(now - blankAt)); blankAt = 0; }
+}, 500);
+document.addEventListener('visibilitychange', function () { olog('visibility ' + document.visibilityState); });
+(function () { // answers plan 009/012-D: can this WebView run a WebGL map?
+  var c = document.createElement('canvas'), g2 = !!c.getContext('webgl2'), g = document.createElement('canvas').getContext('webgl'), r = '';
+  if (g) { var e = g.getExtension('WEBGL_debug_renderer_info'); if (e) r = g.getParameter(e.UNMASKED_RENDERER_WEBGL); }
+  olog('gl webgl=' + !!g + ' webgl2=' + g2 + ' renderer=' + r);
+})();
+
+// called from MapSpikeService; src = data:image/png URL or null
+function setArrow(src) { hasArrow = !!src; if (src) turnImg.src = src; if (!src) turn.style.display = 'none'; if (cur && !raf) draw(cur); }
+
+// #107, from MapSpikeService: Maps' next step kind (left right sleft sright uturn round straight) or null
+var THEN_PATHS = {left:'M17 20V11a3 3 0 0 0-3-3H6M9 4L5 8l4 4', right:'M7 20V11a3 3 0 0 1 3-3h8M15 4l4 4-4 4', sleft:'M16 20L7 11M7 18v-7h7',
+  sright:'M8 20l9-9M10 11h7v7', uturn:'M8 20V9a4 4 0 0 1 8 0v7M13 13l3 3 3-3', round:'M17 7a7 7 0 1 0 2 5M18 3v5h-5', straight:'M12 20V5M7 10l5-5 5 5'};
+function setThen(kind) {
+  var t = document.getElementById('turn-then'), d = THEN_PATHS[kind];
+  if (d) document.getElementById('then-path').setAttribute('d', d);
+  t.style.display = d ? 'flex' : 'none';
+  var g = document.getElementById('fg-then');
+  if (d) document.getElementById('fg-then-path').setAttribute('d', d);
+  g.style.display = d ? 'flex' : 'none';
+  fgUpdate();
+}
+// 078, from MapSpikeService: the TomTom speed limit (km/h) at the car, null = no sign; red fill while 5+ km/h over
+var limitKmh = null, curSpeedKmh = -1;
+function limitOver() {
+  document.getElementById('limit').className = limitKmh !== null && curSpeedKmh > limitKmh + 5 ? 'over' : '';
+}
+function setLimit(kmh) {
+  limitKmh = kmh === null || kmh === undefined ? null : kmh;
+  var t = document.getElementById('limit');
+  t.textContent = limitKmh === null ? '' : limitKmh;
+  t.style.display = limitKmh === null ? 'none' : 'block';
+  limitOver();
+}
+// 082, from MapSpikeService: 'shown' (TomTom line drawn, agrees with Maps) / 'mismatch' (hidden, disagrees) / 'none'
+function setRouteTag(kind) {
+  var t = document.getElementById('rtag');
+  t.className = kind === 'mismatch' ? 'mismatch' : '';
+  t.textContent = kind === 'shown' ? 'TomTom · ตรงกับ Maps' : kind === 'mismatch' ? 'TomTom ไม่ตรง Maps · ซ่อนเส้น' : '';
+  t.style.display = kind === 'shown' || kind === 'mismatch' ? 'block' : 'none';
+}
+// 074: full-screen next-step box shows only while there is a turn and something to show
+var hasTurn = false;
+function fgUpdate() {
+  var on = hasTurn && (document.getElementById('fg-then').style.display === 'flex' || document.getElementById('fg-lanes').style.display === 'flex');
+  document.getElementById('fguide').classList.toggle('on', on);
+}
+
+// #107, from MapSpikeService: lanes of the next junction {d:[TomTom direction per lane, leftmost first], f:[indices to use]} or null
+var LANE_KIND = {STRAIGHT:'straight', SLIGHT_LEFT:'sleft', LEFT:'left', SHARP_LEFT:'left', SLIGHT_RIGHT:'sright', RIGHT:'right', SHARP_RIGHT:'right', U_TURN_LEFT:'uturn', U_TURN_RIGHT:'uturn'};
+function setLanes(o) {
+  var el = document.getElementById('lanes'), fl = document.getElementById('fg-lanes');
+  if (!o || !o.d || !o.d.length) { el.style.display = 'none'; el.innerHTML = ''; fl.style.display = 'none'; fl.innerHTML = ''; fgUpdate(); return; }
+  var n = o.d.length, f = o.f || [];
+  var html = o.d.map(function (d, i) {
+    return '<svg viewBox="0 0 24 24"' + (f.indexOf(i) >= 0 ? ' class="on"' : '') + '><path d="' + THEN_PATHS[LANE_KIND[d] || 'straight'] + '"/></svg>';
+  }).join('');
+  el.innerHTML = html; fl.innerHTML = html;
+  el.style.display = 'flex'; fl.style.display = 'flex';
+  // more than 6 lanes: shrink the row to the width of 6 so the pill stays inside the round window
+  var k = n > 6 ? (6 * 26 + 5 * 4) / (n * 26 + (n - 1) * 4) : 1;
+  el.style.transform = 'translateX(-50%) scale(' + k + ')';
+  fl.style.transform = 'scale(' + k + ')';
+  fgUpdate();
+}
+
+// 039, from MapSpikeService (RouteLine.searchArgs): kind search|check|found|fail, null hides; step 0..3 fills the bar
+var searchCard = document.getElementById('search');
+function setSearch(kind, l1, l2, step) {
+  if (!kind) { searchCard.style.display = 'none'; return; }
+  searchCard.className = kind === 'found' ? 'found' : kind === 'fail' ? 'fail' : 'busy';
+  searchCard.innerHTML = escHtml(l1) + ' <span>' + escHtml(l2) + '</span><i style="width:' + Math.round((step || 0) / 3 * 100) + '%"></i>';
+  searchCard.style.display = 'block';
+}
+
+// called from MapSpikeService when the car's night mode changes
+function setDark(d) { document.body.classList.toggle('light', !d); if (offline) applyVec(d); if (jv) { jvPlain(true); jvRender(); } }
+// called from MapSpikeService with DmsAuto.status' first word: on / off / car / ?
+// owner 2026-11-28: drawn 1.6x (64x141 px, was 40x88) to match Google Maps' car size
+// #40/#058: top-down silhouettes pointing up in the 40x88 (-20,-44..20,44) box, car body centred on 0,0; beams above, streaks below
+var CAR_ICONS = {
+  arrow: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-4.6 -17L-10 -44H4L-1.4 -17Z"/><path d="M-4 -17L-6.4 -44H0.4L-2 -17Z"/><path d="M1.4 -17L-4 -44H10L4.6 -17Z"/><path d="M2 -17L-0.4 -44H6.4L4 -17Z"/></g><path class="streak" d="M-6 20V27M6 20V27"/><path class="streak2" d="M-9 28V43M0 30V47M9 28V43"/><path d="M0 -20L-14 17L0 9.5L14 17Z" class="body"/><path d="M0 -20L-14 17L0 9.5Z" fill="#fff" fill-opacity=".2" stroke="none"/><path d="M0 -13V5" stroke="#fff" stroke-opacity=".4" stroke-width="1.6" fill="none"/><circle class="hl" cx="-3" cy="-9" r="1.4" fill="#fff" stroke="none"/><circle class="hl" cx="3" cy="-9" r="1.4" fill="#fff" stroke="none"/><rect class="tl" x="-12.8" y="13" width="3.6" height="1.8" rx=".9" fill="#ff3b3b" stroke="none" transform="rotate(-12 -11 14)"/><rect class="tl" x="9.2" y="13" width="3.6" height="1.8" rx=".9" fill="#ff3b3b" stroke="none" transform="rotate(12 11 14)"/></g>',
+  puck: '<g class="ol" stroke-width="1.6" stroke-linejoin="round"><g class="beam"><path d="M-5.6 -14L-11 -44H3L-2.4 -14Z"/><path d="M-5 -14L-7.4 -44H-0.6L-3 -14Z"/><path d="M2.4 -14L-3 -44H11L5.6 -14Z"/><path d="M3 -14L0.6 -44H7.4L5 -14Z"/></g><path class="streak" d="M-6 13V20M6 13V20"/><path class="streak2" d="M-9 21V36M0 23V40M9 21V36"/><circle r="15" class="body" fill-opacity=".22" stroke="none"/><path d="M0 -10L-10.5 -25Q0 -30 10.5 -25Z" class="body" fill-opacity=".5" stroke="none"/><circle r="9.5" class="body"/><circle r="4.2" fill="#fff" fill-opacity=".85" stroke="none"/><circle class="hl" cx="-4" cy="-7" r="1.4" fill="#fff" stroke="none"/><circle class="hl" cx="4" cy="-7" r="1.4" fill="#fff" stroke="none"/><circle class="tl" cx="-4.4" cy="6.4" r="1.5" fill="#ff3b3b" stroke="none"/><circle class="tl" cx="4.4" cy="6.4" r="1.5" fill="#ff3b3b" stroke="none"/></g>',
+  sedan: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-6.9 -20L-12.3 -44H1.7L-3.7 -20Z"/><path d="M-6.3 -20L-8.7 -44H-1.9L-4.3 -20Z"/><path d="M3.7 -20L-1.7 -44H12.3L6.9 -20Z"/><path d="M4.3 -20L1.9 -44H8.7L6.3 -20Z"/></g><path class="streak" d="M-6 23V30M6 23V30"/><path class="streak2" d="M-9 31V46M0 33V50M9 31V46"/><g fill="#091322" stroke="none"><rect x="-11" y="-14" width="3" height="7" rx="1.2"/><rect x="8" y="-14" width="3" height="7" rx="1.2"/><rect x="-11" y="8" width="3" height="7" rx="1.2"/><rect x="8" y="8" width="3" height="7" rx="1.2"/></g><g class="body"><path d="M-9.5 -6.4l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M9.5 -6.4l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-1.5 -20H1.5Q9.5 -20 9.5 -12V15Q9.5 20 4.5 20H-4.5Q-9.5 20 -9.5 15V-12Q-9.5 -20 -1.5 -20Z" class="body"/><path d="M-6.9 -15Q0 -17.5 6.9 -15" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-6.1 -10H6.1L7.3 -4.2H-7.3Z" fill="#0d1a2c" stroke="none"/><path d="M-7.3 4.6H7.3L6.1 10.5H-6.1Z" fill="#0d1a2c" stroke="none"/><path d="M-4.9 -9H-2.1L-3.9 -5.2H-6.3Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-3" width="2" height="6.4" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><rect class="hl" x="-7.2" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="3.4" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-7.9" y="17" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="3.9" y="17" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>',
+  suv: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-7.9 -20.5L-13.3 -44H0.7L-4.7 -20.5Z"/><path d="M-7.3 -20.5L-9.7 -44H-2.9L-5.3 -20.5Z"/><path d="M4.7 -20.5L-0.7 -44H13.3L7.9 -20.5Z"/><path d="M5.3 -20.5L2.9 -44H9.7L7.3 -20.5Z"/></g><path class="streak" d="M-6 24V31M6 24V31"/><path class="streak2" d="M-9 32V47M0 34V51M9 32V47"/><g fill="#091322" stroke="none"><rect x="-12" y="-14.5" width="3" height="7" rx="1.2"/><rect x="9" y="-14.5" width="3" height="7" rx="1.2"/><rect x="-12" y="9" width="3" height="7" rx="1.2"/><rect x="9" y="9" width="3" height="7" rx="1.2"/></g><g class="body"><path d="M-10.5 -8l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M10.5 -8l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-4.5 -20.5H4.5Q10.5 -20.5 10.5 -14.5V17.5Q10.5 21 7 21H-7Q-10.5 21 -10.5 17.5V-14.5Q-10.5 -20.5 -4.5 -20.5Z" class="body"/><path d="M-7.9 -15.5Q0 -18 7.9 -15.5" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-7.1 -11.5H7.1L8.3 -5.8H-8.3Z" fill="#0d1a2c" stroke="none"/><path d="M-8.3 9.6H8.3L7.1 14.8H-7.1Z" fill="#0d1a2c" stroke="none"/><path d="M-5.9 -10.5H-3.1L-4.9 -6.8H-7.3Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-4.6" width="2" height="13" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><path d="M-7.2 -4.4V8.4M7.2 -4.4V8.4" fill="none" stroke-width="1.1" stroke-opacity=".55"/><rect class="hl" x="-8.2" y="-19.5" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="4.4" y="-19.5" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-8.9" y="18" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="4.9" y="18" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>',
+  pickup: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-7.9 -21.5L-13.3 -44H0.7L-4.7 -21.5Z"/><path d="M-7.3 -21.5L-9.7 -44H-2.9L-5.3 -21.5Z"/><path d="M4.7 -21.5L-0.7 -44H13.3L7.9 -21.5Z"/><path d="M5.3 -21.5L2.9 -44H9.7L7.3 -21.5Z"/></g><path class="streak" d="M-6 25V32M6 25V32"/><path class="streak2" d="M-9 33V48M0 35V52M9 33V48"/><g fill="#091322" stroke="none"><rect x="-12" y="-15" width="3" height="7" rx="1.2"/><rect x="9" y="-15" width="3" height="7" rx="1.2"/><rect x="-12" y="11" width="3" height="7" rx="1.2"/><rect x="9" y="11" width="3" height="7" rx="1.2"/></g><g class="body"><path d="M-10.5 -9.2l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M10.5 -9.2l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-4.5 -21.5H4.5Q10.5 -21.5 10.5 -15.5V19.5Q10.5 22 8 22H-8Q-10.5 22 -10.5 19.5V-15.5Q-10.5 -21.5 -4.5 -21.5Z" class="body"/><path d="M-7.9 -16.5Q0 -19 7.9 -16.5" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-7.1 -12.5H7.1L8.3 -7H-8.3Z" fill="#0d1a2c" stroke="none"/><path d="M-8.3 -1.2H8.3L7.1 2.6H-7.1Z" fill="#0d1a2c" stroke="none"/><path d="M-5.9 -11.5H-3.1L-4.9 -8H-7.3Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-5.8" width="2" height="3.4" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><rect x="-8" y="5.2" width="16" height="14.8" rx="1.2" fill="#091322" fill-opacity=".62"/><path d="M-4 6.4V19M0 6.4V19M4 6.4V19" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="1"/><rect class="hl" x="-8.2" y="-20.5" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="4.4" y="-20.5" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-8.9" y="19" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="4.9" y="19" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>',
+  sport: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-6.8 -21L-12.2 -44H1.8L-3.6 -21Z"/><path d="M-6.2 -21L-8.6 -44H-1.8L-4.2 -21Z"/><path d="M3.6 -21L-1.8 -44H12.2L6.8 -21Z"/><path d="M4.2 -21L1.8 -44H8.6L6.2 -21Z"/></g><path class="streak" d="M-6 22.5V29.5M6 22.5V29.5"/><path class="streak2" d="M-9 30.5V45.5M0 32.5V49.5M9 30.5V45.5"/><g fill="#091322" stroke="none"><rect x="-10.7" y="-14.5" width="3" height="7.5" rx="1.2"/><rect x="7.699999999999999" y="-14.5" width="3" height="7.5" rx="1.2"/><rect x="-10.7" y="8.5" width="3" height="7.5" rx="1.2"/><rect x="7.699999999999999" y="8.5" width="3" height="7.5" rx="1.2"/></g><g class="body"><path d="M-9.2 -5.2l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M9.2 -5.2l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-0.2 -21H0.2Q9.2 -21 9.2 -12V14.5Q9.2 19.5 4.2 19.5H-4.2Q-9.2 19.5 -9.2 14.5V-12Q-9.2 -21 -0.2 -21Z" class="body"/><path d="M-6.6 -16Q0 -18.5 6.6 -16" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-5.799999999999999 -8.8H5.799999999999999L6.999999999999999 -3H-6.999999999999999Z" fill="#0d1a2c" stroke="none"/><path d="M-6.999999999999999 3.4H6.999999999999999L5.799999999999999 8.2H-5.799999999999999Z" fill="#0d1a2c" stroke="none"/><path d="M-4.6 -7.8H-1.8L-3.6 -4H-6Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-1.8" width="2" height="4" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><rect x="-8.6" y="16.6" width="17.2" height="2.6" rx="1" class="body"/><rect class="hl" x="-7.1" y="-20" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="3.3" y="-20" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-7.6" y="16.5" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="3.6" y="16.5" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>',
+  crossover: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-7.4 -20L-12.8 -44H1.2L-4.2 -20Z"/><path d="M-6.8 -20L-9.2 -44H-2.4L-4.8 -20Z"/><path d="M4.2 -20L-1.2 -44H12.8L7.4 -20Z"/><path d="M4.8 -20L2.4 -44H9.2L6.8 -20Z"/></g><path class="streak" d="M-6 23.5V30.5M6 23.5V30.5"/><path class="streak2" d="M-9 31.5V46.5M0 33.5V50.5M9 31.5V46.5"/><g fill="#091322" stroke="none"><rect x="-11.5" y="-14" width="3" height="7" rx="1.2"/><rect x="8.5" y="-14" width="3" height="7" rx="1.2"/><rect x="-11.5" y="8.5" width="3" height="7" rx="1.2"/><rect x="8.5" y="8.5" width="3" height="7" rx="1.2"/></g><g class="body"><path d="M-10 -7l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M10 -7l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-2.5 -20H2.5Q10 -20 10 -12.5V16Q10 20.5 5.5 20.5H-5.5Q-10 20.5 -10 16V-12.5Q-10 -20 -2.5 -20Z" class="body"/><path d="M-7.4 -15Q0 -17.5 7.4 -15" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-6.6 -10.4H6.6L7.8 -4.8H-7.8Z" fill="#0d1a2c" stroke="none"/><path d="M-7.8 6.4H7.8L6.6 12.4H-6.6Z" fill="#0d1a2c" stroke="none"/><path d="M-5.4 -9.4H-2.6L-4.4 -5.8H-6.8Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-3.5999999999999996" width="2" height="8.8" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><path d="M-6.8 -4V6M6.8 -4V6" fill="none" stroke-width="1.1" stroke-opacity=".55"/><rect class="hl" x="-7.7" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="3.9" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-8.4" y="17.5" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="4.4" y="17.5" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>',
+  van: '<g class="ol" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><g class="beam"><path d="M-7.9 -20L-13.3 -44H0.7L-4.7 -20Z"/><path d="M-7.3 -20L-9.7 -44H-2.9L-5.3 -20Z"/><path d="M4.7 -20L-0.7 -44H13.3L7.9 -20Z"/><path d="M5.3 -20L2.9 -44H9.7L7.3 -20Z"/></g><path class="streak" d="M-6 25V32M6 25V32"/><path class="streak2" d="M-9 33V48M0 35V52M9 33V48"/><g fill="#091322" stroke="none"><rect x="-12" y="-14.5" width="3" height="7" rx="1.2"/><rect x="9" y="-14.5" width="3" height="7" rx="1.2"/><rect x="-12" y="10.5" width="3" height="7" rx="1.2"/><rect x="9" y="10.5" width="3" height="7" rx="1.2"/></g><g class="body"><path d="M-10.5 -10.2l-2.4 0.6v2.2l2.4 -0.3z"/><path d="M10.5 -10.2l2.4 0.6v2.2l-2.4 -0.3z"/></g><path d="M-5.5 -20H5.5Q10.5 -20 10.5 -15V19Q10.5 22 7.5 22H-7.5Q-10.5 22 -10.5 19V-15Q-10.5 -20 -5.5 -20Z" class="body"/><path d="M-7.9 -15Q0 -17.5 7.9 -15" fill="none" stroke="#000" stroke-opacity=".16" stroke-width=".9"/><path d="M-7.1 -14.5H7.1L8.3 -8H-8.3Z" fill="#0d1a2c" stroke="none"/><path d="M-8.3 17H8.3L7.1 19.6H-7.1Z" fill="#0d1a2c" stroke="none"/><path d="M-5.9 -13.5H-3.1L-4.9 -9H-7.3Z" fill="#fff" fill-opacity=".22" stroke="none"/><rect x="-1" y="-6.8" width="2" height="22.6" rx="1" fill="#fff" fill-opacity=".38" stroke="none"/><path d="M-6 -6H6M-6 -1H6" stroke-width="1" stroke-opacity=".3" fill="none"/><path d="M-10.5 1V12" stroke-width="1" stroke-opacity=".35" fill="none"/><rect class="hl" x="-8.2" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="hl" x="4.4" y="-19" width="3.8" height="2" rx="1" fill="#fff" stroke="none"/><rect class="tl" x="-8.9" y="19" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/><rect class="tl" x="4.9" y="19" width="4" height="1.8" rx=".9" fill="#ff3b3b" stroke="none"/></g>'
+};
+// #058: colour = --car on #car (body parts carry class "body", outline "ol"; no var() in SVG attributes, WebView 95); black gets a light outline
+function setCarColor(hex) {
+  var el = document.getElementById('car');
+  if (!el || !/^#[0-9a-f]{6}$/i.test(hex)) return;
+  var l = parseInt(hex.substr(1, 2), 16) + parseInt(hex.substr(3, 2), 16) + parseInt(hex.substr(5, 2), 16);
+  el.style.setProperty('--car', hex);
+  el.style.setProperty('--ol', l < 200 ? '#cfd6df' : '#091322');
+}
+// #058: kmh < 0 = unknown -> normal; fast on >= 50 / off < 45, vfast on >= 90 / off < 85; classes only (CSS opacity transition)
+var carFast = false, carVfast = false, carCls = '';
+function setCarSpeed(kmh) {
+  curSpeedKmh = kmh; limitOver();
+  var el = document.getElementById('car');
+  if (!el) return;
+  if (kmh < 0) { carFast = carVfast = false; }
+  else { carFast = carFast ? kmh >= 45 : kmh >= 50; carVfast = carVfast ? kmh >= 85 : kmh >= 90; }
+  var c = kmh >= 0 && kmh < 3 ? 'parked' : (carFast ? 'fast' : '') + (carVfast ? ' vfast' : '');
+  if (c !== carCls) { carCls = c; el.setAttribute('class', c.trim()); }
+}
+function setCarIcon(id) {
+  var el = document.getElementById('car');
+  if (!el) return;
+  el.innerHTML = Object.prototype.hasOwnProperty.call(CAR_ICONS, id) ? CAR_ICONS[id] : CAR_ICONS.arrow;
+}
+
+// #25: called from MapSpikeService with the next 3 km of the route ([[lat,lon],…], already trimmed at the car) or [] for none.
+// plan 025: own pane (450: above tiles 200 and overlays 400, under EV pins 600). Order inside it = add order: casing, blue, jams.
+// Nothing here runs per frame: Leaflet re-clips the <= ~150 points on its own move events.
+map.createPane('route').style.zIndex = 450;
+map.getPane('route').style.pointerEvents = 'none';
+var routeCase = L.polyline([], {pane:'route', interactive:false, className:'route-case', weight:20, smoothFactor:1.5}).addTo(map);
+var routeLine = L.polyline([], {pane:'route', interactive:false, className:'route', weight:14, smoothFactor:1.5}).addTo(map);
+// Jams: jams = [[level,[[lat,lon],…]],…] already clipped to that window; level 1 amber, 2 orange, 3 red, 9 closed (dark red, dashed).
+// 8 px stripe on a 12 px dark edge (#86), so amber / orange never merge with the yellow road.
+var jamLayer = L.layerGroup().addTo(map);
+var JAM_STYLE = {1:{color:'#ffb300'}, 2:{color:'#ff6d00'}, 3:{color:'#e53935'}, 9:{color:'#7f0000', dashArray:'12 10'}};
+function setRoute(pts, jams) {
+  routeCase.setLatLngs(pts || []);
+  routeLine.setLatLngs(pts || []);
+  jamLayer.clearLayers();
+  (jams || []).forEach(function (j) {
+    var st = JAM_STYLE[j[0]]; if (!st) return;
+    if (!st.dashArray) L.polyline(j[1], {pane:'route', interactive:false, className:'jam-edge', smoothFactor:1.5, weight:12, opacity:1, lineCap:'round', lineJoin:'round', color:'#0b1220'}).addTo(jamLayer);
+    L.polyline(j[1], {pane:'route', interactive:false, className:'jam', smoothFactor:1.5, weight:8, opacity:1, lineCap:'round', lineJoin:'round', color:st.color, dashArray:st.dashArray || null}).addTo(jamLayer);
+  });
+}
+
+var evLayer = L.layerGroup().addTo(map), evList = [], evRots = [], evBadge = document.getElementById('ev-badge');
+function escHtml(s) { return String(s || '').replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
+function evKwText(kw) { return kw > 0 ? (kw % 1 === 0 ? kw.toFixed(0) : kw.toFixed(1)) + ' kW' : 'ไม่ทราบ kW'; }
+function evDistKm(aLat, aLon, bLat, bLon) {
+  var r = Math.PI / 180, dLat = (bLat - aLat) * r, dLon = (bLon - aLon) * r * Math.cos((aLat + bLat) * r / 2);
+  return 6371 * Math.sqrt(dLat * dLat + dLon * dLon);
+}
+var evNear = document.getElementById('ev-near'), evNearAt = 0;
+// draw() runs every frame: rebuild the list at most every 2 s (force = full-screen toggle / new station list)
+function updateEvNear(s, force) {
+  if (!s || !evList.length || !document.body.classList.contains('full')) { evNear.className = ''; return; }
+  var now = Date.now(); if (!force && now - evNearAt < 2000) return; evNearAt = now;
+  var near = evList.map(function (st) { return { st: st, d: evDistKm(s.lat, s.lon, st.lat, st.lon) }; })
+    .sort(function (a, b) { return a.d - b.d; }).slice(0, 3);
+  evNear.innerHTML = near.map(function (x) {
+    var col = x.st.dc ? '#FFC94A' : '#7FD99A';
+    return '<div><span class="k" style="color:' + col + '">' + (x.st.dc ? 'DC' : 'AC') + ' ' + evKwText(x.st.maxKw) + '</span><span class="n">' +
+      escHtml(x.st.brand || x.st.name) + '</span><span class="d">' + x.d.toFixed(1) + ' กม.</span></div>';
+  }).join('');
+  evNear.className = 'on';
+}
+function updateEvBadge(s) {
+  updateEvNear(s);
+  if (!evList.length) { evBadge.style.display = 'none'; return; }
+  var best = evList[0], bestD = s ? evDistKm(s.lat, s.lon, best.lat, best.lon) : (best.distKm || 0);
+  if (s) {
+    for (var i = 1; i < evList.length; i++) {
+      var d = evDistKm(s.lat, s.lon, evList[i].lat, evList[i].lon);
+      if (d < bestD) { bestD = d; best = evList[i]; }
+    }
+  }
+  var col = best.dc ? '#FFC94A' : '#7FD99A', kind = best.dc ? 'DC' : 'AC';
+  evBadge.style.borderColor = col;
+  evBadge.style.display = 'flex';
+  evBadge.innerHTML = '<span>⚡ ' + bestD.toFixed(1) + ' กม.</span><span style="color:' + col + '">' + kind + ' ' + evKwText(best.maxKw) + '</span><span style="color:#A2AAB0;font-weight:400;font-size:20px;overflow:hidden;text-overflow:ellipsis">' + escHtml(best.brand || best.name) + '</span>';
+}
+function setEv(list, filter) {
+  evLayer.clearLayers();
+  evRots = [];
+  var arr = Array.isArray(list) ? list : [];
+  if (filter === 'DC') arr = arr.filter(function (s) { return !!s.dc; });
+  else if (filter === 'AC') arr = arr.filter(function (s) { return !s.dc; });
+  evList = arr;
+  if (!evList.length) { evBadge.style.display = 'none'; evNear.className = ''; olog('ev pins=0'); return; }
+  var rotDeg = cur ? cur.brg.toFixed(2) : '0';
+  for (var i = 0; i < evList.length; i++) {
+    var st = evList[i], col = st.dc ? '#FFC94A' : '#7FD99A', sz = st.dc ? 20 : 14;
+    var bolt = '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z" fill="#111"/></svg>';
+    var html = '<div class="ev-pin-rot" style="transform:rotate(' + rotDeg + 'deg)"><div class="ev-pin ' + (st.dc ? 'dc' : 'ac') + '">' + bolt + '</div><span class="ev-lbl">' + escHtml(st.brand || st.name) + ' <b style="color:' + col + '">' + evKwText(st.maxKw) + '</b></span></div>';
+    var mk = L.marker([st.lat, st.lon], { interactive: false, icon: L.divIcon({ className: 'ev-pin-wrap', iconSize: [0, 0], iconAnchor: [0, 0], html: html }) }).addTo(evLayer);
+    var rEl = mk.getElement() && mk.getElement().querySelector('.ev-pin-rot');
+    if (rEl) evRots.push(rEl);
+  }
+  updateEvNear(cur, true);
+  updateEvBadge(cur);
+  olog('ev pins=' + evList.length);
+}
+
+function draw(s) { if (jv) jvDraw(s); else drawView(s); }
+function drawView(s) {
+  if (s.z !== map.getZoom()) {
+    // setView with a new zoom (zoomAnimation is off) fires viewprereset -> GridLayer._invalidateAll: every tile is removed
+    // and the dark background shows until the new level downloads (I12). _moveStart/_move/_moveEnd is _resetView without
+    // that event: the old level stays on screen, scaled, until the new tiles load. Private API of the vendored Leaflet 1.9.4.
+    var z0 = map.getZoom();
+    map._moveStart(true, false)._move(L.latLng(s.lat, s.lon), s.z)._moveEnd(true);
+    olog('zoom ' + z0 + '>' + s.z + ' kept=' + m.querySelectorAll('.leaflet-tile-loaded').length);
+  } else map.setView([s.lat, s.lon], s.z, {animate:false});
+  // setView rounds the pane to whole pixels; shift #m by the remainder for sub-pixel glide
+  var c = map.project(map.getCenter(), s.z), p = map.project([s.lat, s.lon], s.z), tx = (c.x - p.x).toFixed(2), ty = (c.y - p.y).toFixed(2);
+  m.style.transform = 'rotate(' + (-s.brg).toFixed(2) + 'deg) translate3d(' + tx + 'px,' + ty + 'px,0)';
+  if (evRots.length) {
+    var rot = 'rotate(' + s.brg.toFixed(2) + 'deg)';
+    for (var i = 0; i < evRots.length; i++) evRots[i].style.transform = rot;
+    updateEvBadge(s);
+  }
+  hasTurn = s.est >= 0 && hasArrow; fgUpdate();
+  if (s.est < 0) { band.style.display = 'none'; turn.style.display = 'none'; evBadge.style.visibility = ''; return; }
+  var mpp = 156543.03392 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, s.z);
+  var y = cy() - s.est / mpp;
+  var full = document.body.classList.contains('full'), hh = full ? 48.75 : 39, far = cy() - (full ? 240 : 165),
+      ty = Math.max(far, Math.min(y - 14 - hh, cy() - 40 - hh)), near = ty > far; // far: parked ahead of the car; near: rides just beyond the turn line
+  band.style.display = near ? 'block' : 'none';
+  turn.style.top = ty.toFixed(1) + 'px'; turn.classList.toggle('near', near);
+  document.getElementById('turn-dist').textContent = s.est >= 1000 ? (s.est / 1000).toFixed(1) + ' กม.' : Math.max(10, Math.round(s.est / 10) * 10) + ' ม.';
+  turn.style.display = hasArrow ? 'flex' : 'none';
+  evBadge.style.visibility = near ? 'hidden' : ''; // it would cover a left-turn junction
+  band.style.top = y.toFixed(1) + 'px';
+}
+
+// plan 107, from MapSpikeService: the verified junction {k key, m kind, b approach bearing, c [lat,lon], a approach pts, o departure pts,
+// l lanes {d,f}|null, r road|null, n second turn {m,c,s}|null} or null. Only on the offline vector map (the online OSM raster keeps the ordinary view).
+// Frame = fixed per junction: junction at (JV_A), travel up, so the car (drawn only when inside the frame) arrives from below. Lane bands are
+// schematic: lane indices are known, surveyed lane edges are not.
+var jv = null, jvBad = {}, jvBg = 'tiles', jvNoG = {}, jvFramed = false, jvTimer = 0, jvA = {x: 0, y: 0}, jvF = {x: 0, y: 0, w: 528, h: 295};
+document.getElementById('jv-img').onerror = function () { jvGFail('fail'); }; // 404 from MapSpikeService = Worker / Google / cap failed
+var JV_KIND = {left:'เลี้ยวซ้าย', right:'เลี้ยวขวา', sleft:'เบี่ยงซ้าย', sright:'เบี่ยงขวา', straight:'ตรงต่อ'};
+// from MapSpikeService: 'tiles' (our map under the picture) or 'google' (Maps Static image; on failure this junction falls back to tiles)
+function setJvBg(b) { jvBg = b; if (jv) { jvRender(); clearTimeout(jvTimer); jvTimer = setTimeout(jvCover, 1500); } }
+function jvGoogle() { return jvBg === 'google' && jv && !jvNoG[jv.k]; }
+function jvGFail(why) {
+  if (!jvGoogle()) return;
+  jvNoG[jv.k] = 1; olog('jv static ' + why + ' ' + jv.k + (offline ? ' -> tiles' : ' -> off'));
+  if (!offline) { jvExit(); return; }
+  jvRender(); clearTimeout(jvTimer); jvTimer = setTimeout(jvCover, 1500);
+}
+// tiles mode: our own map redrawn plain for the picture (ground + roads to scale, no names), above the ordinary tiles, only while a junction shows
+var jvLayer = null;
+function jvPlain(on) {
+  if (!offline) return;
+  if (on && !jvLayer) {
+    if (!map.getPane('jvp')) map.createPane('jvp').style.zIndex = 250;
+    jvLayer = protomapsL.leafletLayer({url: location.origin + '/tiles/thailand.pmtiles', lang: 'th', maxDataZoom: 13, maxZoom: 20, pane: 'jvp'});
+  }
+  if (!jvLayer) return;
+  if (on) {
+    var st = vecJunctionStyle(!document.body.classList.contains('light'));
+    jvLayer.paintRules = st.paint; jvLayer.labelRules = st.label; jvLayer.backgroundColor = st.bg;
+    if (map.hasLayer(jvLayer)) jvLayer.rerenderTiles(); else jvLayer.addTo(map);
+  } else if (map.hasLayer(jvLayer)) map.removeLayer(jvLayer);
+}
+function setJunction(o) {
+  if (!o || !o.k || jvBad[o.k] || !(offline || jvBg === 'google' && !jvNoG[o.k])) { jvExit(); return; }
+  var same = jv && jv.k === o.k;
+  jv = o; jvPrepare(o); jvPlain(true); jvRender();
+  document.body.classList.add('jv');
+  if (!same) {
+    jvFramed = false; clearTimeout(jvTimer); olog('jv on ' + o.k);
+    jvTimer = setTimeout(jvCover, 1500);
+  }
+  if (cur) draw(cur);
+}
+function jvExit() {
+  if (!jv) return;
+  var k = jv.k; jv = null; jvDistText = ''; clearTimeout(jvTimer);
+  document.body.classList.remove('jv'); jvPlain(false);
+  var c = document.getElementById('car'); c.style.left = c.style.top = c.style.transform = c.style.display = '';
+  document.getElementById('jv-svg').innerHTML = '';
+  olog('jv off ' + k);
+  if (cur) draw(cur); // the ordinary map resumes at the latest car position
+}
+// no loaded tile under the junction after 1.5 s + 1.5 s: give the ordinary map back and never retry this junction
+function jvCover(again) {
+  if (!jv) return;
+  if (jvGoogle()) { // the image instead of tiles: 6 s for the Worker round trip, then this junction uses the tiles
+    var im = document.getElementById('jv-img');
+    if (im.complete && im.naturalWidth) return;
+    if (!again) { jvTimer = setTimeout(function () { jvCover(true); }, 4500); return; }
+    jvGFail('timeout'); return;
+  }
+  var r = v.getBoundingClientRect();
+  if (covered(r.left + jvA.x, r.top + jvA.y) && covered(r.left + jvA.x, r.top + jvA.y + 100)) return;
+  if (!again) { jvTimer = setTimeout(function () { jvCover(true); }, 1500); return; }
+  jvBad[jv.k] = 1; olog('jv fallback ' + jv.k); jvExit();
+}
+function jvPrepare(o) {
+  var w = v.clientWidth, full = document.body.classList.contains('full');
+  jvF = {x: (w - 528) / 2, y: full ? 210 : 134, w: 528, h: 295};
+  jvA = {x: w / 2, y: jvF.y + 116};
+  // one junction: z19, lanes still readable (3.3 m = 11 px). A pair: the closest zoom (19, then 18) that has the second turn in the
+  // frame, the junction moved down (at most 90 px) when that turn is ahead of it; a pair that fits neither is drawn as one junction.
+  // No lane directions and no pair (nothing to read at z20, the arrow ran out of the frame after 22 px): z18, the junction moved down so the bend shows.
+  o.z = 19; o.n2 = null; o.g = o.c; o.gy = 0; // z19 (was 20, owner 2026-12-09: zoom out): lanes 11 px, more road around the junction
+  var rb = o.b * Math.PI / 180, place = function (z, down) {
+    // the junction goes down px; the Google image stays centred on the frame's usual junction point (down px above the junction), so it keeps covering the frame
+    var c = map.project(o.c, z), g = map.unproject(L.point(c.x + down * Math.sin(rb), c.y - down * Math.cos(rb)), z);
+    o.z = z; jvA.y += down; o.g = [g.lat, g.lng]; o.gy = down;
+  };
+  for (var z = 19; o.n && z >= 18 && !o.n2; z--) {
+    var p1 = map.project([o.c[0], o.c[1]], z), p2 = map.project([o.n.c[0], o.n.c[1]], z), ex = p2.x - p1.x, ey = p2.y - p1.y;
+    var rx = ex * Math.cos(rb) + ey * Math.sin(rb), ry = -ex * Math.sin(rb) + ey * Math.cos(rb), down = Math.max(0, 68 + 60 - 116 - ry); // 60 px under the bar: the line goes on past the marker
+    if (Math.abs(rx) > jvF.w / 2 - 60 || down > 110 || ry > jvF.h - 116 - 20) continue;
+    o.n2 = o.n; place(z, down);
+  }
+  var turn1 = {left: 24, right: 24, sleft: 70, sright: 70}[o.m];
+  if (!o.n2 && turn1 !== undefined && !(o.l && o.l.d && o.l.d.length)) place(18, turn1);
+  // the map centre (rotation centre) is where the car normally is, cy() px below the anchor's row: it must sit that far BEHIND the junction.
+  // Web Mercator pixels at o.z (Leaflet's EPSG:3857 = the tiles and the Google image), so the junction lands exactly on jvA.
+  var P = map.project([o.c[0], o.c[1]], o.z), d = cy() - jvA.y, back = (o.b + 180) * Math.PI / 180;
+  var F = map.unproject(L.point(P.x + d * Math.sin(back), P.y - d * Math.cos(back)), o.z);
+  o.frame = {lat: F.lat, lon: F.lng, brg: o.b, z: o.z, est: -1};
+}
+// [lat,lon] -> page px: Web Mercator offset from the junction at its zoom, turned so travel is up
+function jvXY(p) {
+  var P = map.project([p[0], p[1]], jv.z), C = map.project([jv.c[0], jv.c[1]], jv.z), dx = P.x - C.x, dy = P.y - C.y, b = jv.b * Math.PI / 180;
+  return [jvA.x + dx * Math.cos(b) + dy * Math.sin(b), jvA.y - dx * Math.sin(b) + dy * Math.cos(b)];
+}
+function jvLaneText(l) {
+  if (!l || !l.f || !l.f.length) return '';
+  var f = l.f.slice().sort(function (a, b) { return a - b; }), run = f[f.length - 1] - f[0] === f.length - 1;
+  return 'ใช้เลน ' + (f.length === 1 ? f[0] + 1 : run ? (f[0] + 1) + '–' + (f[f.length - 1] + 1) : f.map(function (i) { return i + 1; }).join(','));
+}
+// px polyline -> the same line moved k px to the right of travel; with taper the move shrinks to 0 over the last taper px (the turn point)
+function jvOff(pts, k, taper) {
+  var d = [0], i, out = [];
+  for (i = pts.length - 1; i > 0; i--) d.unshift(d[0] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  for (i = 0; i < pts.length; i++) {
+    var a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    var u = taper ? Math.min(1, d[i] / taper) : 1, t = k * u * u * (3 - 2 * u); // eased, no kink where the move starts
+    out.push([pts[i][0] - dy / l * t, pts[i][1] + dx / l * t]);
+  }
+  return out;
+}
+// a vertex every ~step px, so a 2-point approach still tapers and offsets smoothly
+function jvDense(pts, step) {
+  var out = [pts[0]];
+  for (var i = 1; i < pts.length; i++) {
+    var a = pts[i - 1], b = pts[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (var j = 1; j <= n; j++) out.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]);
+  }
+  return out;
+}
+// lane band on A: starts after the previous >30° bend (10 m steps, min 20 m band) and ends 10 m before the turn point
+function jvBand(A, mpp) {
+  var d = [0], i, s10 = 10 / mpp;
+  for (i = A.length - 1; i > 0; i--) d.unshift(d[0] + Math.hypot(A[i][0] - A[i - 1][0], A[i][1] - A[i - 1][1]));
+  var at = function (s) {
+    if (s <= 0) return A[A.length - 1];
+    for (var j = A.length - 2; j >= 0; j--) if (d[j] >= s) {
+      var t = (s - d[j + 1]) / (d[j] - d[j + 1] || 1);
+      return [A[j + 1][0] + (A[j][0] - A[j + 1][0]) * t, A[j + 1][1] + (A[j][1] - A[j + 1][1]) * t];
+    }
+    return A[0];
+  };
+  var s0 = Math.min(d[0], s10), p0 = A[A.length - 1], p1 = at(s0), b0 = Math.atan2(p0[1] - p1[1], p0[0] - p1[0]), s = s10;
+  for (; s + 1 < d[0]; s += s10) {
+    var qa = at(Math.min(d[0], s + s10)), qb = at(s), bs = Math.atan2(qb[1] - qa[1], qb[0] - qa[0]);
+    if (Math.abs(Math.atan2(Math.sin(bs - b0), Math.cos(bs - b0))) > Math.PI / 6) break;
+  }
+  if (s + 1 >= d[0]) s = d[0];
+  var s1 = Math.min(d[0], Math.max(s, s0 + 2 * s10));
+  if (s1 - s0 < 2) return null;
+  var i0 = 0, i1 = A.length - 1;
+  while (i0 < A.length && d[i0] >= s1 - .5) i0++;
+  while (i1 >= 0 && d[i1] <= s0 + .5) i1--;
+  var B = jvDense([at(s1)].concat(A.slice(i0, i1 + 1), [p1]), 8), bd = [0];
+  for (i = B.length - 1; i > 0; i--) bd.unshift(bd[0] + Math.hypot(B[i][0] - B[i - 1][0], B[i][1] - B[i - 1][1]));
+  return {b: B, bd: bd, d: d, s0: s0, s1: s1};
+}
+function jvRender() {
+  var o = jv, pt = function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }, line = function (a) { return 'M' + a.map(pt).join('L'); };
+  var A = jvDense(o.a.map(jvXY), 8), D = o.o.slice(1).map(jvXY), h = '';
+  var L = o.l, n = L && L.d ? L.d.length : 0, k = 0, from = 0;
+  // lane width on the picture: 3.3 m at this zoom (lane counts are known, surveyed lane edges are not)
+  var mpp = 156543.03392 * Math.cos(o.c[0] * Math.PI / 180) / Math.pow(2, o.z), lw = 3.3 / mpp, rw = Math.max(10, Math.min(18, lw * .6));
+  if (n) { // the approach as a road of n lanes, leftmost first: dashed lines between lanes, each lane's arrow painted on it
+    var F = L.f && L.f.length ? L.f : null, mid = F ? F.reduce(function (s, i) { return s + i; }, 0) / F.length : (n - 1) / 2;
+    k = (mid + .5 - n / 2) * lw; // the guide line runs in the middle of the lanes to use
+    var bd = jvBand(A, mpp);
+    if (bd) {
+      var B = bd.b, g = lw / 24 * .95, pad = 12 * g + 4;
+      h += '<path class="jv-road" stroke-width="' + (n * lw + 8).toFixed(1) + '" d="' + line(B) + '"/>';
+      if (F) for (var u = 0; u < n; u++) if (F.indexOf(u) >= 0) h += '<path class="jv-use" stroke-width="' + lw.toFixed(1) + '" d="' + line(jvOff(B, (u + .5 - n / 2) * lw, 0)) + '"/>'; // the lanes to use, see-through gold
+      for (var i = 1; i < n; i++) h += '<path class="jv-dash" d="' + line(jvOff(B, (i - n / 2) * lw, 0)) + '"/>';
+      if (bd.bd[0] >= 2 * pad) {
+        var want = Math.min(bd.bd[0] - pad, Math.max(22, lw * 2.2)), gi = 0;
+        for (i = 1; i < B.length; i++) if (Math.abs(bd.bd[i] - want) < Math.abs(bd.bd[gi] - want)) gi = i;
+        var sf = bd.s0 + bd.bd[gi] - (12 * g + (rw + 6) / 2 + 4);
+        while (from < A.length - 2 && bd.d[from] > sf) from++; // the guide line starts just ahead of the painted arrows, so the lanes to use stay readable
+        for (i = 0; i < n; i++) {
+          var use = !F || F.indexOf(i) >= 0, q = jvOff(B, (i + .5 - n / 2) * lw, 0)[gi];
+          h += '<g transform="translate(' + (q[0] - 12 * g).toFixed(1) + ',' + (q[1] - 12 * g).toFixed(1) + ') scale(' + g.toFixed(3) + ')"><path class="jv-lane' + (use ? ' on' : '') + '" d="' + THEN_PATHS[LANE_KIND[L.d[i]] || 'straight'] + '"/></g>';
+        }
+      }
+    }
+  }
+  var path = jvOff(A, k, Math.max(60, lw * 3)).slice(from).concat(D);
+  // keep / bear / straight on: the line stays in its lane through the junction and eases back over the way out (pulled to the centre
+  // before the junction it bent the wrong way: "bear right" from the right lanes drew a left curve). Turns and pairs keep the taper.
+  if (k && !o.n2 && (o.m === 'sleft' || o.m === 'sright' || o.m === 'straight')) {
+    var D2 = jvDense([A[A.length - 1]].concat(D), 8), dl = 0;
+    for (var di = 1; di < D2.length; di++) dl += Math.hypot(D2[di][0] - D2[di - 1][0], D2[di][1] - D2[di - 1][1]);
+    path = jvOff(A, k, 0).slice(from).concat(jvOff(D2, k, dl).slice(1));
+  }
+  // stop the line just inside the frame, so its arrowhead is always in the picture (going straight it left through the top)
+  var x0 = jvF.x + 26, x1 = jvF.x + jvF.w - 26, y0 = jvF.y + 68 + 26, y1 = jvF.y + jvF.h, inF = function (p) { return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
+  for (var ci = Math.max(1, A.length - from); ci < path.length; ci++) if (!inF(path[ci])) {
+    var pa = path[ci - 1], pb = path[ci], lo = 0, hi = 1;
+    for (var it = 0; it < 12; it++) { var md = (lo + hi) / 2; if (inF([pa[0] + (pb[0] - pa[0]) * md, pa[1] + (pb[1] - pa[1]) * md])) lo = md; else hi = md; }
+    path = path.slice(0, ci).concat([[pa[0] + (pb[0] - pa[0]) * lo, pa[1] + (pb[1] - pa[1]) * lo]]); break;
+  }
+  var d = line(path);
+  h += '<path class="route-case" stroke-width="' + (rw + 6).toFixed(1) + '" stroke-linecap="round" stroke-linejoin="round" d="' + d + '"/><path class="route" stroke-width="' + rw.toFixed(1) + '" stroke-linecap="round" stroke-linejoin="round" d="' + d + '"/>';
+  var e = path[path.length - 1], p0 = path[path.length - 2], a = Math.atan2(e[1] - p0[1], e[0] - p0[0]), cs = Math.cos(a), sn = Math.sin(a), ah = rw * 1.15;
+  var tip = [e[0] + ah * 1.2 * cs, e[1] + ah * 1.2 * sn], l1 = [e[0] - ah * cs - ah * 1.25 * sn, e[1] - ah * sn + ah * 1.25 * cs], l2 = [e[0] - ah * cs + ah * 1.25 * sn, e[1] - ah * sn - ah * 1.25 * cs];
+  h += '<path class="route-arrow" d="M' + pt(tip) + 'L' + pt(l1) + 'L' + pt(l2) + 'Z"/>';
+  if (o.n2) { // second turn of the pair: a marker on the line where it happens
+    var q2 = jvXY(o.n2.c);
+    h += '<circle cx="' + q2[0].toFixed(1) + '" cy="' + q2[1].toFixed(1) + '" r="15" fill="#fff" stroke="#0b1220" stroke-width="2"/><g transform="translate(' + (q2[0] - 10).toFixed(1) + ',' + (q2[1] - 10).toFixed(1) + ') scale(.83)"><path d="' + (THEN_PATHS[o.n.m] || THEN_PATHS.straight) + '" fill="none" stroke="#0b1220" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></g>';
+  }
+  var sv = document.getElementById('jv-svg'), W = v.clientWidth, H = v.clientHeight;
+  var clip = function (top) { return 'inset(' + top + 'px ' + (W - jvF.x - jvF.w) + 'px ' + (H - jvF.y - jvF.h) + 'px ' + jvF.x + 'px round 18px)'; };
+  sv.style.clipPath = clip(jvF.y + 68); // the line stops at the frame edge and under the bar (it showed through the bar's text)
+  sv.innerHTML = h;
+  var g = document.getElementById('jv-g'), im = document.getElementById('jv-img'), ga = document.getElementById('jv-gattr');
+  if (jvGoogle()) { // centred on the junction at its zoom: image px = Mercator px, so the route above lines up after the same turn
+    var src = '/jvmap?lat=' + o.g[0].toFixed(6) + '&lon=' + o.g[1].toFixed(6) + '&z=' + o.z + '&night=' + (document.body.classList.contains('light') ? 0 : 1);
+    if (im.getAttribute('src') !== src) im.src = src;
+    im.style.left = (jvA.x - 320) + 'px'; im.style.top = (jvA.y - (o.gy || 0) - 320) + 'px'; im.style.transform = 'rotate(' + (-o.b).toFixed(1) + 'deg)';
+    g.style.clipPath = clip(jvF.y); g.style.display = 'block';
+    ga.style.right = (W - jvF.x - jvF.w + 12) + 'px'; ga.style.top = (jvF.y + jvF.h - 22) + 'px'; // the image's own logo corners fall outside the frame
+  } else g.style.display = 'none';
+  var fr = document.getElementById('jv-frame'), bar = document.getElementById('jv-bar');
+  fr.style.left = jvF.x + 'px'; fr.style.top = jvF.y + 'px'; fr.style.width = jvF.w + 'px'; fr.style.height = jvF.h + 'px';
+  bar.style.left = jvF.x + 'px'; bar.style.top = jvF.y + 'px'; bar.style.width = jvF.w + 'px'; bar.style.height = '68px';
+  var lt = jvLaneText(L), t2 = o.n ? 'แล้ว ' + (JV_KIND[o.n.m] || '') : '';
+  // jvDistText kept: a re-render (fallback, theme) must not blank the distance until the next fix
+  bar.innerHTML = '<b id="jv-dist">' + jvDistText + '</b>' + (JV_KIND[o.m] || '') + (lt ? ' · ' + escHtml(lt) : '') +
+    '<i>' + escHtml([o.r ? '→ ' + o.r : '', t2].filter(Boolean).join(' · ')) + '</i>';
+}
+var jvDistText = '';
+function jvDraw(s) {
+  if (!jvFramed) { jvFramed = true; drawView(jv.frame); }
+  var d = s.est < 0 ? '' : s.est >= 1000 ? (s.est / 1000).toFixed(1) + ' กม.' : Math.max(10, Math.round(s.est / 10) * 10) + ' ม.';
+  if (d !== jvDistText) { jvDistText = d; var el = document.getElementById('jv-dist'); if (el) el.textContent = d; }
+  // the car: only while inside the frame (it comes in from below); the normal car icon sits at the car point, which is not here
+  var car = document.getElementById('car'), p = jvXY([s.lat, s.lon]);
+  var inside = p[0] > jvF.x + 20 && p[0] < jvF.x + jvF.w - 20 && p[1] > jvF.y + 70 && p[1] < jvF.y + jvF.h - 10;
+  car.style.display = inside ? '' : 'none';
+  if (inside) { car.style.left = p[0].toFixed(1) + 'px'; car.style.top = p[1].toFixed(1) + 'px'; car.style.transform = 'translate(-50%,-50%) rotate(' + (s.brg - jv.b).toFixed(1) + 'deg) scale(.5)'; }
+}
+
+var fpsN = 0, fpsMax = 0, fpsAt = 0, fpsPrev = 0;
+function step(now) {
+  if (!fpsAt) fpsAt = now; if (fpsPrev && now - fpsPrev > fpsMax) fpsMax = now - fpsPrev; fpsPrev = now; fpsN++;
+  if (now - fpsAt >= 10000) { olog('fps full=' + document.body.classList.contains('full') + ' dark=' + !document.body.classList.contains('light') + ' n=' + fpsN + ' max=' + Math.round(fpsMax)); fpsN = 0; fpsMax = 0; fpsAt = now; }
+  if (lastStep && now - lastStep > 1000) olog('stall ms=' + Math.round(now - lastStep)); lastStep = now;
+  raf = 0;
+  var k = Math.max(0, Math.min(1, (now - t0) / dt)); // rAF time can predate t0
+  var dBrg = ((to.brg - from.brg + 540) % 360) - 180;
+  var est = to.est < 0 ? -1 : (from.est >= 0 ? from.est + (to.est - from.est) * k : to.est);
+  cur = {lat: from.lat + (to.lat - from.lat) * k, lon: from.lon + (to.lon - from.lon) * k,
+         brg: (from.brg + dBrg * k + 360) % 360, z: to.z, est: est};
+  draw(cur);
+  if (k < 1) raf = requestAnimationFrame(step);
+  else { lastStep = 0; fpsPrev = 0; fpsAt = 0; }
+}
+
+// called from MapSpikeService on every GPS fix; est = metres to the turn (<0 = none); spd = m/s (-1 unknown): the glide aims where the car will be when it ends
+function upd(lat, lon, brg, z, est, spd) {
+  setCarSpeed(spd < 0 ? -1 : spd * 3.6);
+  var now = performance.now();
+  if (!cur) { cur = {lat:lat, lon:lon, brg:brg, z:z, est:est}; t0 = now; draw(cur); return; }
+  // parked: fixes keep coming every 300 ms; skip redraws when nothing visible changed (<~0.5 m, same heading/zoom/band)
+  if (!raf && Math.abs(lat - cur.lat) < 5e-6 && Math.abs(lon - cur.lon) < 5e-6 && brg === cur.brg && z === cur.z
+      && Math.round(est) === Math.round(cur.est)) return;
+  dt = Math.min(Math.max(now - t0, 250), 1500);
+  t0 = now;
+  from = {lat:cur.lat, lon:cur.lon, brg:cur.brg, z:cur.z, est:cur.est};
+  var push = spd >= 1.5 ? Math.min(40, spd * dt / 1000) : 0;
+  if (push) {
+    var r = brg * Math.PI / 180;
+    lat += push * Math.cos(r) / 111320; lon += push * Math.sin(r) / (111320 * Math.cos(lat * Math.PI / 180));
+    if (est >= 0) est = Math.max(0, est - push);
+  }
+  to = {lat:lat, lon:lon, brg:brg, z:z, est:est};
+  if (raf) cancelAnimationFrame(raf);
+  raf = requestAnimationFrame(step);
+}
+setCarIcon('arrow');
+fit();
+</script>
+</body></html>

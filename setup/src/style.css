@@ -1,0 +1,9 @@
+body { margin: 0; padding: 16px; font: 18px/1.5 system-ui, sans-serif; background: #0b1220; color: #e8eef7; }
+main { max-width: 480px; margin: 0 auto; }
+h1 { font-size: 24px; }
+ul { padding-left: 20px; color: #a9b8cc; }
+button { display: block; width: 100%; margin: 12px 0; padding: 18px; font-size: 20px; border: 0; border-radius: 14px; background: #2f6fed; color: #fff; }
+button[data-busy] { opacity: .5; pointer-events: none; }
+button[hidden] { display: none; }
+.status { color: #7fd1a0; }
+.log { min-height: 120px; max-height: 40vh; overflow: auto; padding: 12px; border-radius: 10px; background: #060a12; font-size: 14px; white-space: pre-wrap; }

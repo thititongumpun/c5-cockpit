@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- C5 App launcher foreground: white "C5" over a blue route line (gauge-map colours); stays inside the 66 dp safe zone -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#3FA9FF" android:strokeWidth="4.5" android:strokeLineCap="round"
+        android:pathData="M34,75 Q54,68 76,75" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round"
+        android:pathData="M51.4,42 A13,13 0 1,0 51.4,62" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="7" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M76,39 L63.5,39 L62.5,50.5 C64.5,49.4 66,49 68,49 A8,8 0 1,1 61.9,62.1" />
+</vector>
