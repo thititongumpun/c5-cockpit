@@ -36,7 +36,12 @@ export function block(lines: string[], img?: (src: string) => string): string {
   let html = "";
   const stack: { tag: string; indent: number }[] = [];
   let para: string[] = [];
-  const flushPara = () => { if (para.length) { html += `<p>${inline(para.join(" "), img)}</p>`; para = []; } };
+  const flushPara = () => {
+    if (!para.length) return;
+    const text = para.join(" "), alone = text.match(/^!\[([^\]]+)\]\([^)\s]+\)$/); // an image on its own line = figure, alt is the caption
+    html += alone ? `<figure>${inline(text, img)}<figcaption>${esc(alone[1])}</figcaption></figure>` : `<p>${inline(text, img)}</p>`;
+    para = [];
+  };
   const closeTo = (indent: number) => {
     while (stack.length && stack[stack.length - 1].indent >= indent) html += `</li></${stack.pop()!.tag}>`;
   };

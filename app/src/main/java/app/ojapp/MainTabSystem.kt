@@ -34,7 +34,7 @@ internal fun MainActivity.systemView() = screen {
                 setStatus("กำลังสำรอง…")
                 Thread { val r = try { Backup.upload(this@systemView) } catch (t: Throwable) { "สำรองไม่สำเร็จ: $t" }; handler.post { setStatus(r) } }.start()
             } },
-            button(false, { "แอป" }, { "ติดตั้ง / อัปเดตแอปในรถ" }) { store.pickStoreApps() },
+            button(false, { if (Edition.PUBLIC) "เปิดร้าน" else "แอป" }, { "ติดตั้ง / อัปเดตแอปในรถ" }) { store.pickStoreApps() },
         )
         column("Wi-Fi", 40,
             button(false, { "เลือก Wi-Fi" }, { "${WifiWatch.saved(context).size} saved" }) { wifi.pickWifi() },

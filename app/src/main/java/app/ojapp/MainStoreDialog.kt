@@ -18,7 +18,7 @@ internal class MainStoreDialog(private val a: MainActivity) {
     @Volatile private var storeProgress: String? = null
 
     /** Plan 031 (#20): ระบบ → แอป, the owner's sideloaded apps from the store catalog, house dialog style like pickGestures. */
-    fun pickStoreApps() {
+    fun pickStoreApps(enroll: Boolean = true) {
         with(a) {
             val d = AlertDialog.Builder(this).create()
             val list = col { addView(Ui.text(context, "กำลังโหลดรายการ…", 26f, p.muted)) }
@@ -75,15 +75,9 @@ internal class MainStoreDialog(private val a: MainActivity) {
                     addView(actions)
                 }
             }
-            // public build: pair / remove the store key (plan 114 task 10); the owner build has neither
-            val keyed = Edition.PUBLIC && StoreKey.has(this)
             d.setView(dialogPanel(side = 36, top = 26) {
-                val keyBtn = when {
-                    keyed -> smallButton("ลบ key", false) { ask("ลบ store key?", "ร้านจะกลับไปใช้แหล่งที่ไม่ต้องมี key", "ลบ key") { StoreKey.clear(this@with); d.dismiss(); pickStoreApps() } }
-                    Edition.PUBLIC && BuildConfig.STORE_BASE.startsWith("https://") -> smallButton("ใส่ store key", false) { pair.show { d.dismiss(); pickStoreApps() } }
-                    else -> null
-                }
-                addView(dialogHeader("แอป", "ติดตั้งหรืออัปเดตแอปที่ใช้ในรถ", p.muted, *listOfNotNull(keyBtn, smallButton("เสร็จ", true) { d.dismiss() }).toTypedArray()))
+                val title = if (Edition.PUBLIC) "ร้าน C5" else "แอป"
+                addView(dialogHeader(title, "ติดตั้งหรืออัปเดตแอปที่ใช้ในรถ", p.muted, smallButton("เสร็จ", true) { d.dismiss() }))
                 addView(android.widget.ScrollView(context).apply { addView(list) }, lp(-1, -2, top = 10))
             })
             // the uninstaller returns before the package is gone (onResume refreshes too early): refresh on the real add/remove
@@ -99,26 +93,56 @@ internal class MainStoreDialog(private val a: MainActivity) {
             })
             val mine: () -> Unit = { refreshers.forEach { it() } }
             // dismiss is delivered later: after the ช่องทดสอบ toggle reopens the store, only clear our own hook
-            d.setOnDismissListener { if (storeRefresh === mine) storeRefresh = null; try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {} }
+            d.setOnDismissListener {
+                if (storeRefresh === mine) storeRefresh = null
+                try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
+            }
             storeRefresh = mine
             showTop(d, 1320)
             Thread {
+                val access = if (enroll && StoreAccess.available() && !StoreKey.has(this)) StoreAccess.open(this) else null
                 var refused = false
-                val r = try { Result.success(AppStore.fetchCatalog(this)) } catch (e: StoreKeyRefused) { refused = true; StoreKey.clear(this); Result.failure(e) } catch (e: Exception) { Result.failure(e) }
+                val r = try {
+                    Result.success(AppStore.fetchCatalog(this))
+                } catch (_: StoreKeyRefused) {
+                    refused = true
+                    runCatching { AppStore.fetchCatalog(this) }
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+                val keyed = StoreKey.has(this)
                 val testOn = Edition.shows(OwnerRow.STORE_TEST) && Prefs.storeTest(this)
                 val t = if (testOn) try { Result.success(AppStore.fetchCatalog(this, "test.json")) } catch (e: Exception) { Result.failure(e) } else null
                 handler.post {
-                    // revoked key: cleared above; reopen keyless with the reason in the status bar
-                    if (refused) { if (!isDestroyed && d.isShowing) { setStatus("key ใช้ไม่ได้แล้ว (ถูกยกเลิก) · ติดต่อผู้พัฒนา"); d.dismiss(); pickStoreApps() }; return@post }
+                    if (isDestroyed || !d.isShowing) return@post
                     list.removeAllViews()
                     if (Edition.PUBLIC) {
-                        list.addView(Ui.text(this, if (keyed) "ร้านของผู้พัฒนา (มี key)" else "ไม่มี key: microG จาก GitHub · Maps, YouTube จาก JStore (ไม่มีเลนและเลี้ยวถัดไป)", 22f, p.ink, bold = true))
+                        val source = when {
+                            keyed -> "ร้าน C5"
+                            refused || access == StoreAccess.State.REVOKED -> "สิทธิ์ใช้ร้าน C5 ถูกยกเลิก · แสดงรายการแอปสาธารณะ"
+                            access == StoreAccess.State.RETRY -> "เปิดร้าน C5 ไม่ได้ · แสดงรายการแอปสาธารณะ"
+                            else -> "รายการแอปสาธารณะ"
+                        }
+                        list.addView(Ui.text(this, source, 22f, p.ink, bold = true))
                         list.addView(Ui.text(this, "เปลี่ยน Maps ระหว่าง JStore กับของ C5 ต้องลบตัวเดิมก่อน (คนละลายเซ็น)", 20f, p.muted), lp(-1, -2, top = 4))
                     }
                     val apps = r.getOrNull()
                     logRow("install", mapOf("what" to "store-catalog", "count" to apps?.size, "error" to r.exceptionOrNull()?.message))
                     if (apps.isNullOrEmpty()) list.addView(Ui.text(this, if (apps == null) "โหลดรายการไม่ได้: ${r.exceptionOrNull()?.message}" else "ยังไม่มีแอปในร้าน", 26f, p.muted))
                     else apps.forEachIndexed { i, a -> list.addView(row(a), lp(-1, -2, top = if (i == 0 && !Edition.PUBLIC) 0 else 10)) }
+                    if (StoreAccess.available()) {
+                        if (!keyed || StoreKey.automatic(this)) {
+                            list.addView(smallButton("ใช้ key เดิม", false) { pair.show { d.dismiss(); pickStoreApps() } }, lp(-2, 60, top = 14))
+                        } else {
+                            list.addView(smallButton("ลบ key เดิม", false) {
+                                ask("ลบ store key?", "ร้านจะกลับไปใช้แหล่งสาธารณะ", "ลบ key") {
+                                    StoreKey.clear(this@with)
+                                    d.dismiss()
+                                    pickStoreApps(enroll = false)
+                                }
+                            }, lp(-2, 60, top = 14))
+                        }
+                    }
                     // plan 113: test builds from store/test.json, off by default
                     if (Edition.shows(OwnerRow.STORE_TEST)) list.addView(smallButton("ช่องทดสอบ: ${if (testOn) "เปิด" else "ปิด"}", false) {
                         Prefs.setStoreTest(this, !testOn); logRow("install", mapOf("what" to "store-test", "on" to !testOn)); d.dismiss(); pickStoreApps()

@@ -18,6 +18,9 @@ describe("md", () => {
   it("block: ordered list with an indented image in an item", () => {
     expect(block(["1. กด", "", "   ![a](m.jpg)", "2. ต่อ"])).toBe('<ol><li>กด <img alt="a" src="m.jpg" loading="lazy"></li><li>ต่อ</li></ol>');
   });
+  it("block: an image alone on its line is a figure with the alt as caption", () => {
+    expect(block(["ข้อความ", "", "![หน้า <จอ>](m.jpg)"])).toBe('<p>ข้อความ</p><figure><img alt="หน้า &lt;จอ&gt;" src="m.jpg" loading="lazy"><figcaption>หน้า &lt;จอ&gt;</figcaption></figure>');
+  });
   it("sections split on ##, title and intro kept", () => {
     const d = sections("# ชื่อ\n\nนำ\n\n## หนึ่ง\n- a\n## สอง\nข้อความ");
     expect(d.title).toBe("ชื่อ");

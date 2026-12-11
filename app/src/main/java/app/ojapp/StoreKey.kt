@@ -17,15 +17,39 @@ import java.security.SecureRandom
 object StoreKey {
     private const val FILE = "store_key"
     private const val KEY = "key"
+    private const val INSTALLATION = "installation"
+    private const val AUTOMATIC = "automatic"
     val KEY_RE = Regex("^c5k_[A-Za-z0-9_-]{43}$")
 
     fun valid(s: String?): Boolean = s != null && KEY_RE.matches(s)
 
     private fun p(c: Context) = c.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     fun get(c: Context): String? = p(c).getString(KEY, null)?.takeIf(::valid)
-    fun set(c: Context, key: String) { require(valid(key)) { "bad store key" }; p(c).edit().putString(KEY, key).apply() }
-    fun clear(c: Context) { p(c).edit().remove(KEY).apply() }
+    @Synchronized fun set(c: Context, key: String) {
+        require(valid(key)) { "bad store key" }
+        p(c).edit().putString(KEY, key).remove(AUTOMATIC).apply()
+    }
+    @Synchronized fun clear(c: Context, expected: String? = get(c)) {
+        if (get(c) == expected) p(c).edit().remove(KEY).remove(AUTOMATIC).apply()
+    }
     fun has(c: Context): Boolean = get(c) != null
+    fun automatic(c: Context): Boolean = p(c).getBoolean(AUTOMATIC, false)
+
+    @Synchronized internal fun installationProof(c: Context): String? {
+        val prefs = p(c)
+        val proof = prefs.getString(INSTALLATION, null) ?: run {
+            val random = SecureRandom()
+            newId(random) + newId(random)
+        }
+        // Make the proof durable before any network attempt so a lost response reuses it.
+        return proof.takeIf { prefs.edit().putString(INSTALLATION, proof).commit() }
+    }
+
+    @Synchronized internal fun saveAutomatic(c: Context, key: String): Boolean {
+        require(valid(key)) { "bad store key" }
+        if (has(c)) return true // an existing key entered through QR takes precedence
+        return p(c).edit().putString(KEY, key).putBoolean(AUTOMATIC, true).commit()
+    }
 
     /** QR pairing (Worker `/k/<id>` page, `/pair/<id>` poll; the Worker holds a key 5 min from the phone's POST). */
     const val PAIR_MS = 10 * 60_000L

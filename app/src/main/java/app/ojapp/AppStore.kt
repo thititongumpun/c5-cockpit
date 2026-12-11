@@ -176,7 +176,12 @@ object AppStore {
             if (microg == null && jstore == null) error("keyless sources unreachable")
             return listOfNotNull(microg) + jstore.orEmpty()
         }
-        return getText(url(name) ?: error("store not configured"), b)?.let(::parseCatalog) ?: emptyList()
+        return try {
+            getText(url(name) ?: error("store not configured"), b)?.let(::parseCatalog) ?: emptyList()
+        } catch (e: StoreKeyRefused) {
+            StoreKey.clear(ctx, b)
+            throw e
+        }
     }
 
     /** Blocking. Download every file + SHA check + one PackageInstaller session; false = SHA mismatch, nothing installed. The result arrives in InstallReceiver. */

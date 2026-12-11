@@ -9,7 +9,7 @@ const media = import.meta.glob("@docs/media/*.jpg", { eager: true, query: "?url"
 const img = (src: string) => Object.entries(media).find(([k]) => k.endsWith("/" + src.replace(/^media\//, "")))?.[1] ?? src;
 
 let panel: HTMLElement | undefined;
-const JAPP_CALC = "https://japp.cloud/th/tutorial/?car=c5shs&device=phone";
+const JAPP_GUIDE = "https://japp.cloud/th/tutorial/?car=c5shs&device=phone";
 const app = document.getElementById("app")!;
 
 // Public repo of a GitHub Pages project site (<owner>.github.io/<repo>/), null elsewhere (owner's own setup page).
@@ -24,21 +24,38 @@ const icon = {
 };
 
 type Device = "phone" | "pc";
+type Model = "ultimate" | "unsure";
 const store = {
   get step() { return Math.min(Math.max(Number(localStorage.getItem("c5.step") ?? 0) || 0, 0), STEPS.length - 1); },
   set step(n: number) { localStorage.setItem("c5.step", String(n)); },
   get device(): Device { return localStorage.getItem("c5.device") === "pc" ? "pc" : "phone"; },
   set device(d: Device) { localStorage.setItem("c5.device", d); },
+  get model(): Model | null { const m = localStorage.getItem("c5.model"); return m === "ultimate" || m === "unsure" ? m : null; },
+  set model(m: Model) { localStorage.setItem("c5.model", m); },
 };
 
 type Step = { th: string; en: string; body: (d: Device) => string; extra?: () => Node };
 const fig = (src: string, cap: string) => `<figure><img src="${img(src)}" alt="${cap}" loading="lazy"><figcaption>${cap}</figcaption></figure>`;
+
+const modelChoice = () => `
+  <p><b>รถรุ่นไหน?</b></p>
+  <div class="seg" role="group" aria-label="รุ่นรถ">
+    <button data-model="ultimate" aria-pressed="${store.model === "ultimate"}">Ultimate 2024–25</button>
+    <button data-model="unsure" aria-pressed="${store.model === "unsure"}">Max / ไม่แน่ใจ</button>
+  </div>
+  <p>${store.model === "ultimate"
+    ? "ผู้พัฒนาทดสอบกับ Ultimate ปี 2024–25 ที่แสดง Version 1.0"
+    : "Max และรถรุ่นอื่นยังไม่ได้ทดสอบ ให้เทียบเมนูและ Version บนจอรถกับคู่มือ JApp ก่อนดำเนินการ"}</p>`;
+
+const jappLink = () => `<a class="primary ext" href="${JAPP_GUIDE}" target="_blank" rel="noopener noreferrer">เปิดคู่มือ JApp ในแท็บใหม่ ${icon.out}</a>
+  <p class="fine">กลับมาแท็บนี้เพื่อทำต่อจากขั้นเดิม</p>`;
 
 const STEPS: Step[] = [
   {
     th: "เตรียมอุปกรณ์", en: "Prepare",
     body: (d) => `
       <p>ติดตั้งครั้งแรกต้องเสียบสายเข้ารถครั้งเดียว หลังจากนั้นแอปอัปเดตเอง</p>
+      ${modelChoice()}
       <div class="seg" role="group" aria-label="ใช้อะไรติดตั้ง">
         <button data-device="phone" aria-pressed="${d === "phone"}">มือถือ Android</button>
         <button data-device="pc" aria-pressed="${d === "pc"}">คอม Windows / Mac</button>
@@ -50,6 +67,7 @@ const STEPS: Step[] = [
         <li><b>สาย USB-A ↔ USB-A แบบส่งข้อมูลได้</b> สายชาร์จอย่างเดียวใช้ไม่ได้</li>
         <li><b>บัญชี Google</b> ไว้ล็อกอินใน microG หลังติดตั้ง</li>
       </ul>
+      <div class="figs pair">${fig("media/kit-cable.jpg", "สาย USB-A ↔ USB-A (ตัวผู้ทั้งสองด้าน)")}${d === "phone" ? fig("media/kit-otg.jpg", "หัวแปลง OTG Type-C → USB-A") : ""}</div>
       <p class="warn">iPhone ใช้ติดตั้งครั้งแรกไม่ได้ (ใช้ได้ตอนใส่ store key ทีหลัง)</p>`,
   },
   {
@@ -61,35 +79,32 @@ const STEPS: Step[] = [
   {
     th: "เข้าเมนูวิศวกรรม", en: "Engineering menu",
     body: () => `
+      ${store.model !== "ultimate" ? `<p>ภาพนี้มาจาก Ultimate ปี 2024–25 ถ้าหน้าจอรถต่างจากภาพ ให้เทียบกับคู่มือ JApp ก่อนทำต่อ</p>${jappLink()}` : ""}
       <ol>
         <li>ที่จอรถ เปิด <b>ตั้งค่า → ระบบ</b></li>
         <li>กด<b>รูปเฟืองด้านซ้าย</b>หลาย ๆ ครั้ง จนเข้าหน้า <code>工程模式</code> (ภาษาจีน)</li>
         <li>กดปุ่มขวาล่างสุด <code>加密项</code> จะขึ้นกล่องใส่รหัส</li>
       </ol>
+      <p><a href="https://japp.cloud/th/community/omoda-c5-engineering-menu/" target="_blank" rel="noopener noreferrer">ดูภาพเมนู OMODA C5 ในคู่มือ JApp</a></p>
       ${fig("media/adb-2.jpg", "ปุ่ม 加密项 ขวาล่าง")}
       <details><summary>ดูวิดีโอทั้งขั้นตอน</summary><video controls preload="none" poster="${img("media/adb-1.jpg")}" src="adb-switch.mp4"></video></details>`,
   },
   {
     th: "ใส่รหัส 6 ตัว", en: "Password",
-    body: (d) => `
-      <p>รหัสแต่ละคันไม่เหมือนกัน คำนวณจากตัวเลขในกล่องรหัส ดูบรรทัด <code>Version</code> ในกล่อง แล้วจดเลขตามนี้</p>
-      <table class="ver">
-        <tr><th>Version</th><th>จดเลขอะไร</th></tr>
-        <tr><td>1.0</td><td>productID</td></tr>
-        <tr><td>2.0</td><td>productID + ranNum (4 หลัก)</td></tr>
-        <tr><td>3.0 / 3.1</td><td>เลขตัวถัง VIN (17 ตัว) + RAND (4 หลัก)</td></tr>
-      </table>
-      <a class="primary ext" href="${JAPP_CALC}" target="_blank" rel="noopener">เปิดตัวคำนวณรหัสของ JApp ${icon.out}</a>
-      <ol>
-        <li>ที่หน้า JApp หาตัวคำนวณรหัส เลือก Version ให้ตรงกับในรถ แล้วกรอกเลขที่จด</li>
-        <li>ได้รหัส 6 ตัว พิมพ์ลงช่อง <code>密码</code> ในรถ แล้วกดปุ่มซ้าย (ยืนยัน)</li>
-      </ol>
-      ${fig("media/adb-3.jpg", "ช่อง 密码 ในกล่องรหัส")}
-      <p class="warn">อย่าพิมพ์ productID หรือ VIN ลงช่องรหัส · รหัสไม่ผ่าน: ปิดกล่องแล้วเปิดใหม่ จดเลขใหม่ คำนวณอีกครั้ง</p>`,
+    body: () => `
+      ${modelChoice()}
+      ${store.model === "ultimate"
+        ? `<p>ถ้ากล่องรหัสบนจอรถเขียน <code>Version 1.0</code> ให้เลือก Version 1.0 ในคู่มือ JApp แล้วทำตามคำแนะนำสำหรับหน้าจอนั้น ถ้า Version ต่างออกไป ให้ใช้ Version ที่จอรถแสดง</p>`
+        : `<p>เทียบกล่องรหัสและบรรทัด <code>Version</code> บนจอรถกับคู่มือ JApp ถ้าเมนูหรือ Version ไม่ตรงกับคู่มือ ให้หยุดที่ขั้นนี้</p>`}
+      ${fig("media/adb-3.jpg", "ตัวอย่างกล่องรหัสของ Ultimate 2024–25")}
+      ${jappLink()}
+      <details><summary>ใช้ Max หรือหน้าจอไม่เหมือนรูป ต้องเลือกอะไร?</summary><p>ดูบรรทัด Version ในกล่องบนจอรถ รุ่น Max ยังไม่ได้ยืนยัน ถ้าหาบรรทัดนี้ไม่เจอ ให้เทียบภาพกับ <a href="https://japp.cloud/th/community/omoda-c5-engineering-menu/" target="_blank" rel="noopener noreferrer">คู่มือ OMODA C5</a> ก่อนทำต่อ</p></details>
+      <details><summary>รหัสที่จอรถถาม คือรหัสเข้าร้าน C5 หรือเปล่า?</summary><p>รหัสนี้ใช้กับเมนูของรถเท่านั้น ร้าน C5 เปิดได้จากแท็บระบบหลังติดตั้ง หากจอรถไม่รับรหัส ให้ตรวจว่าเลือก Version ตรงกับจอ แล้วดู <a href="https://japp.cloud/th/community/jaecoo-engineering-menu-password/" target="_blank" rel="noopener noreferrer">คำถามเรื่องรหัสของ JApp</a></p></details>`,
   },
   {
     th: "เปิด ADB Switch", en: "ADB on",
     body: () => `
+      ${store.model !== "ultimate" ? `<p>ทำต่อเมื่อจอรถแสดงเมนูตรงกับคู่มือ JApp หากไม่มีเมนูนี้ ให้หยุดที่ขั้นนี้</p>` : ""}
       <ol>
         <li>กด <code>ADB SWITCH</code></li>
         <li>หาแถว <code>Adb Switch</code></li>
@@ -109,7 +124,15 @@ const STEPS: Step[] = [
         <li>ที่จอรถขึ้น <i>Allow USB debugging?</i> ติ๊ก <b>Always allow</b> แล้วกด <b>Allow</b></li>
         <li>กด <b>ติดตั้ง</b> รอประมาณ 1 นาที จนขึ้น <code>✓ ติดตั้งแล้ว</code> สิทธิ์ต่าง ๆ ให้เองหลังติดตั้ง</li>
         <li>ถอดสาย</li>
-      </ol>`,
+      </ol>
+      <details><summary>กด “เชื่อมต่อรถ” แล้วรายการว่าง?</summary>
+        <ol>
+          <li>เช็กสายก่อน: ใช้สาย USB-A ที่ส่งข้อมูลได้ เสียบช่องเดียวกับ CarPlay / Android Auto ของรถ ถ้าสายชาร์จได้แต่ไม่มีอุปกรณ์ขึ้น ให้ลองสายข้อมูลเส้นอื่น</li>
+          <li>${d === "phone" ? "ถอดสาย แล้วเสียบหัว OTG เข้ามือถือก่อน ต่อสายเข้ารถ จากนั้นค่อยต่อปลายสายเข้าหัว OTG" : "ปิดโปรแกรมหรือแท็บอื่นที่กำลังเชื่อมต่อรถผ่าน USB แล้วลองเชื่อมต่อจากหน้านี้อีกครั้ง"}</li>
+          <li>เปิดจอรถไว้ ตรวจว่า Bluetooth ปิดและ ADB Switch อยู่ที่ Open แล้วกด <b>เชื่อมต่อรถ</b> อีกครั้ง เมื่อเลือกรถได้ ให้กด <b>Allow</b> บนจอรถ</li>
+        </ol>
+        <a href="https://japp.cloud/th/community/webusb-car-not-found/" target="_blank" rel="noopener noreferrer">ดูวิธีแก้เมื่อ WebUSB ไม่พบรถในคู่มือ JApp</a>
+      </details>`,
     extra: () => (panel ??= installerPanel()), // one panel: keeps the USB connection across re-renders
   },
   {
@@ -118,11 +141,13 @@ const STEPS: Step[] = [
       <ol>
         <li>เปิดแอป <b>C5 App</b> ในรถ</li>
         <li>แท็บ <b>ระบบ</b>: ถ้ามีปุ่ม <code>Notification access</code> หรือ <code>Overlay permission</code> กดแล้วเปิดสิทธิ์ให้ C5 App จนขึ้น <code>✓ สิทธิ์ครบ</code></li>
-        <li>ระบบ → <code>แอป</code>: ติดตั้ง <b>microG</b> ก่อน เปิดแล้วล็อกอินบัญชี Google จากนั้นติดตั้ง Google Maps และ YouTube</li>
+        <li><b>ต่อ Wi-Fi ก่อนเปิดร้าน</b> เปิดฮอตสปอตมือถือหรือ Pocket Wi-Fi แล้วไปที่ C5 App → ระบบ → <b>เลือก Wi-Fi</b> แตะชื่อเครือข่าย ใส่รหัสแล้วกด <b>บันทึก</b> รอให้จอรถแสดงชื่อเครือข่ายที่เชื่อมต่อ</li>
+        <li>ระบบ → <b>เปิดร้าน</b>: ติดตั้ง <b>microG</b> ก่อน เปิดแล้วล็อกอินบัญชี Google จากนั้นติดตั้ง Google Maps และ YouTube</li>
         <li>ตั้งภาษา Google Maps เป็น<b>ภาษาไทย</b> (การ์ดเลี้ยวอ่านระยะทางภาษาไทยเท่านั้น)</li>
+        <li><b>ก่อนเปิดแผนที่หน้าปัด</b> ถ้ารถมี JaecooApp ที่ได้รับสิทธิ์ Device Owner ให้ไปที่ JaecooApp → ระบบ → เปิด <b>ปิดการทำงานแผนที่ดั้งเดิม</b> ตรวจรายชื่อแอปที่ซ่อน แล้วกลับมา C5 App → หน้าหลัก → <b>แผนที่หน้าปัด</b> ถ้าไม่พบแผนที่เดิมให้ข้ามขั้นซ่อน หากต้องการคืนค่าให้ปิดสวิตช์เดิม <a href="https://japp.cloud/th/community/disable-native-maps-jaecoo/" target="_blank" rel="noopener noreferrer">ดูวิธีใน JaecooApp</a></li>
       </ol>
       <p>ถ้ารีสตาร์ทจอรถแล้วเชื่อมต่อไม่ได้ เปิด ADB Switch → Open ใหม่ (ขั้นที่ 5)</p>
-      <div class="onward"><a href="#/features">ดูฟีเจอร์และวิธีใช้ ${icon.arrow}</a><a href="#/key">ใส่ store key (ไม่บังคับ) ${icon.arrow}</a></div>`,
+      <div class="onward"><a href="#/features">ดูฟีเจอร์และวิธีใช้ ${icon.arrow}</a><a href="#/key">เปิดร้าน C5 ${icon.arrow}</a></div>`,
   },
 ];
 
@@ -132,7 +157,7 @@ const header = (route: string) => `
     <nav aria-label="เมนู">
       <a href="#/install" ${route === "install" ? 'aria-current="page"' : ""}>ติดตั้ง</a>
       <a href="#/features" ${route === "features" ? 'aria-current="page"' : ""}>ฟีเจอร์</a>
-      <a href="#/key" ${route === "key" ? 'aria-current="page"' : ""}>ใส่ key</a>
+      <a href="#/key" ${route === "key" ? 'aria-current="page"' : ""}>ร้าน C5</a>
     </nav>
   </header>`;
 
@@ -208,13 +233,19 @@ function render() {
     const extra = STEPS[store.step].extra;
     if (extra) document.getElementById("extra")!.append(extra());
   }
-  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", key: "ใส่ store key" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", key: "ใส่ store key" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
+  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", key: "ร้าน C5" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", key: "ร้าน C5" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
   if (sub) document.getElementById("s" + sub)?.scrollIntoView();
 }
 
 app.addEventListener("click", (e) => {
-  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-go],[data-device]");
+  const t = (e.target as HTMLElement).closest<HTMLElement>("[data-go],[data-device],[data-model]");
   if (!t) return;
+  if (t.dataset.model) {
+    store.model = t.dataset.model as Model;
+    render();
+    app.querySelector<HTMLElement>(`[data-model="${store.model}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   if (t.dataset.device) { store.device = t.dataset.device as Device; render(); return; }
   store.step = Number(t.dataset.go);
   if (location.hash.startsWith("#/install")) { render(); document.querySelector(".stop")?.scrollIntoView({ block: "start" }); }

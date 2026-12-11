@@ -17,6 +17,12 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = ""):
 };
 const log = el("pre", "", "log");
 const say = (s: string) => { log.textContent += s + "\n"; log.scrollTop = log.scrollHeight; };
+const phase = el("h3", "พร้อมเชื่อมต่อรถ");
+phase.setAttribute("role", "status");
+function report(message: string) {
+  phase.textContent = message;
+  say(message);
+}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // The ONE place a shell command runs: anything outside the allow-list throws.
@@ -50,7 +56,7 @@ function button(label: string, fn: () => Promise<void>): HTMLButtonElement {
   const b = el("button", label);
   b.onclick = async () => {
     b.dataset.busy = "1";
-    try { await fn(); } catch (e) { say("! " + (e instanceof Error ? e.message : String(e))); }
+    try { await fn(); } catch (e) { report("! " + (e instanceof Error ? e.message : String(e))); }
     delete b.dataset.busy;
   };
   return b;
@@ -69,10 +75,10 @@ function installLabel() {
 
 async function connect() {
   const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-  if (!mgr) return say("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
+  if (!mgr) return report("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
   const dev = await mgr.requestDevice();
-  if (!dev) return say("ไม่ได้เลือกรถ: ถ้าไม่มีชื่อให้เลือก เช็กว่าเปิด ADB Switch แล้ว และสายเป็นสายส่งข้อมูล");
-  say("ที่จอรถ: ติ๊ก Always allow แล้วกด Allow");
+  if (!dev) return report("ไม่ได้เลือกรถ: ถ้าไม่มีชื่อให้เลือก เช็กว่าเปิด ADB Switch แล้ว และสายเป็นสายส่งข้อมูล");
+  report("รอกด Allow บนจอรถ");
   const transport = await AdbDaemonTransport.authenticate({
     serial: dev.serial,
     connection: await dev.connect(),
@@ -83,6 +89,7 @@ async function connect() {
   installed = await readInstalled();
   target = await (await fetch("api/version.json")).json();
   status.textContent = `${model} · ${installed ? "C5 App " + installed.versionName : "ยังไม่มี C5 App"} · ล่าสุด ${target!.versionName}`;
+  report("เชื่อมต่อแล้ว · พร้อมติดตั้ง");
   installBtn.textContent = installLabel();
   installBtn.hidden = grantBtn.hidden = false;
   if (ownerBtn) ownerBtn.hidden = false;
@@ -92,27 +99,28 @@ async function doInstall() {
   if (!target) throw new Error("ยังไม่ได้เชื่อมต่อ");
   const before = await readInstalled();
   try {
-    say("กำลังโหลด APK…");
+    report("ขั้น 1/4 · กำลังดาวน์โหลดไฟล์ติดตั้ง");
     const apk = new Uint8Array(await (await fetch("api/apk")).arrayBuffer());
     if ((await sha256Hex(apk)) !== target.sha256) throw new Error("sha256 ไม่ตรง ไม่ติดตั้ง");
     const dex = new Uint8Array(await (await fetch("ojs.dex")).arrayBuffer());
-    say(`ส่งไฟล์ไปรถ (${(apk.length / 1048576).toFixed(0)} MB)…`);
+    report(`ขั้น 2/4 · ส่งไฟล์ไปรถ (${(apk.length / 1048576).toFixed(0)} MB)…`);
     await push(DEX_PATH, dex);
     await push(APK_PATH, apk);
-    say("กำลังติดตั้ง… รอประมาณ 1 นาที");
+    report("ขั้น 3/4 · กำลังติดตั้ง… รอประมาณ 1 นาที");
     const out = await shell(INSTALL_CMD);
     say(out);
+    report("ขั้น 4/4 · ตรวจสอบเวอร์ชันบนรถ");
     for (let i = 0; i < 60; i++) {
       const now = await readInstalled();
       if (installSucceeded(before, now, target.versionCode)) {
         installed = now;
-        say(`✓ ติดตั้งแล้ว ${now!.versionName}`);
+        report(`✓ ติดตั้งแล้ว ${now!.versionName}`);
         installBtn.textContent = installLabel();
         return;
       }
       await sleep(2000);
     }
-    say("! ติดตั้งไม่สำเร็จ (versionCode / lastUpdateTime ไม่เปลี่ยนใน 120 วินาที)");
+    report("! ติดตั้งไม่สำเร็จ (versionCode / lastUpdateTime ไม่เปลี่ยนใน 120 วินาที)");
   } finally {
     await shell(CLEANUP_CMD).catch((e) => say("! ลบไฟล์ชั่วคราวไม่ได้: " + e));
   }
@@ -148,7 +156,18 @@ export function installerPanel(): HTMLElement {
   connectBtn.className = "primary";
   installBtn.hidden = grantBtn.hidden = true;
   if (ownerBtn) ownerBtn.hidden = true;
-  box.append(connectBtn, status, installBtn, grantBtn, ...(ownerBtn ? [ownerBtn] : []), log);
-  if (!navigator.usb) say("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
+  const details = el("details");
+  const copy = el("button", "คัดลอกบันทึก");
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(log.textContent ?? "");
+      copy.textContent = "คัดลอกแล้ว";
+    } catch {
+      copy.textContent = "เลือกข้อความในบันทึกแล้วคัดลอก";
+    }
+  };
+  details.append(el("summary", "ดูรายละเอียดการติดตั้ง"), copy, log);
+  box.append(phase, connectBtn, status, installBtn, grantBtn, ...(ownerBtn ? [ownerBtn] : []), details);
+  if (!navigator.usb) report("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
   return box;
 }
