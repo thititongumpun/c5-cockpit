@@ -15,6 +15,8 @@ class VersionInfo(val code: Int, val name: String, val apk: String, val sha256: 
 class Found(val info: VersionInfo, val base: String, val auth: Boolean)
 
 object Updater {
+    internal class ApkHttpError(val code: Int) : IllegalStateException("apk HTTP $code")
+
     /** Public bucket: map files only; app updates come from the Worker /ota (plan 114). */
     const val BASE = "https://pub-2c9360bf17894030ad9f67e7ad9c312a.r2.dev"
     private val APK_RE = Regex("^[A-Za-z0-9._-]+\\.apk$")
@@ -36,7 +38,7 @@ object Updater {
 
     fun shaMatches(actualHex: String, expected: String) = actualHex.equals(expected.trim(), ignoreCase = true)
 
-    /** A bearer (owner token or store key) only goes to the Worker's /store/ and /ota/ (plan 114); never to GitHub, JStore or a CDN. Pure. */
+    /** A bearer (owner token or store key) only goes to the Worker's /store/ and /ota/ (plan 114); never to public downloads. Pure. */
     fun bearerAllowed(url: String, storeBase: String): Boolean =
         storeBase.startsWith("https://") && (url.startsWith("$storeBase/store/") || url.startsWith("$storeBase/ota/"))
 
@@ -131,7 +133,7 @@ object Updater {
                 if (done > 0) c.setRequestProperty("Range", "bytes=$done-")
                 val code = c.responseCode
                 if (code == 200 && done > 0) { done = 0; md.reset() } // server ignored the range: start over
-                else check(code == 200 || code == 206) { "apk HTTP $code" }
+                else if (code != 200 && code != 206) throw ApkHttpError(code)
                 c.inputStream.use { i -> java.io.FileOutputStream(f, done > 0).use { o ->
                     val buf = ByteArray(65536)
                     while (true) { val n = i.read(buf); if (n < 0) break; md.update(buf, 0, n); o.write(buf, 0, n); done += n; onBytes(done) }

@@ -77,7 +77,7 @@ class UpdaterTest {
         assertThrows(IllegalArgumentException::class.java) { Updater.open("https://w.example/store/x", "tok", "") }
         val c = Updater.open("https://w.example/store/apps.json", "tok", b)
         assertFalse(c.instanceFollowRedirects)
-        assertTrue("keyless download keeps redirects (GitHub assets redirect)", Updater.open("https://github.com/x.apk").instanceFollowRedirects)
+        assertTrue("public APK updates keep redirects (GitHub assets redirect)", Updater.open("https://github.com/x.apk").instanceFollowRedirects)
         assertThrows(IllegalArgumentException::class.java) { Updater.open("http://w.example/store/x") }
     }
     @Test fun parsesThePublicReleaseFile() {

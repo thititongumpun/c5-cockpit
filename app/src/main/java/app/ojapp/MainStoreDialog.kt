@@ -18,7 +18,7 @@ internal class MainStoreDialog(private val a: MainActivity) {
     @Volatile private var storeProgress: String? = null
 
     /** Plan 031 (#20): ระบบ → แอป, the owner's sideloaded apps from the store catalog, house dialog style like pickGestures. */
-    fun pickStoreApps(enroll: Boolean = true) {
+    fun pickStoreApps() {
         with(a) {
             val d = AlertDialog.Builder(this).create()
             val list = col { addView(Ui.text(context, "กำลังโหลดรายการ…", 26f, p.muted)) }
@@ -32,7 +32,7 @@ internal class MainStoreDialog(private val a: MainActivity) {
                         sub.text = it; warn.visibility = View.GONE; actions.removeAllViews(); return@refresh
                     }
                     val info = installedInfo(app.pkg)
-                    val st = AppStore.state(info?.longVersionCode, app, test, info?.versionName)
+                    val st = AppStore.state(info?.longVersionCode, app, test)
                     val last = InstallReceiver.last // pkg may be missing from a failure result: fall back to the app we started
                     val conflict = last?.second == android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT && (last.first ?: storeInstalling) == app.pkg && st != AppStore.State.OPEN
                     sub.text = "ในรถ: ${info?.versionName?.let { "v$it" } ?: "ยังไม่มี"} · ล่าสุด: v${app.versionName} · ${Updater.mb(app.totalBytes)}" + (AppStore.thaiDate(app.updated)?.let { " · อัปเดต $it" } ?: "")
@@ -100,36 +100,43 @@ internal class MainStoreDialog(private val a: MainActivity) {
             storeRefresh = mine
             showTop(d, 1320)
             Thread {
-                val access = if (enroll && StoreAccess.available() && !StoreKey.has(this)) StoreAccess.open(this) else null
-                var refused = false
-                val r = try {
-                    Result.success(AppStore.fetchCatalog(this))
-                } catch (_: StoreKeyRefused) {
-                    refused = true
-                    runCatching { AppStore.fetchCatalog(this) }
-                } catch (e: Exception) {
-                    Result.failure(e)
+                var access: StoreAccess.State? = null
+                fun loadCatalog(): List<StoreApp> {
+                    if (StoreAccess.available() && !StoreKey.has(this)) {
+                        access = StoreAccess.open(this)
+                        check(access == StoreAccess.State.OPEN) { "store access unavailable" }
+                    }
+                    return AppStore.fetchCatalog(this)
                 }
-                val keyed = StoreKey.has(this)
+                val r = runCatching {
+                    try {
+                        loadCatalog()
+                    } catch (_: StoreKeyRefused) {
+                        // An old credential may have expired. Reuse this installation's proof.
+                        loadCatalog()
+                    }
+                }
                 val testOn = Edition.shows(OwnerRow.STORE_TEST) && Prefs.storeTest(this)
                 val t = if (testOn) try { Result.success(AppStore.fetchCatalog(this, "test.json")) } catch (e: Exception) { Result.failure(e) } else null
                 handler.post {
                     if (isDestroyed || !d.isShowing) return@post
                     list.removeAllViews()
-                    if (Edition.PUBLIC) {
-                        val source = when {
-                            keyed -> "ร้าน C5"
-                            refused || access == StoreAccess.State.REVOKED -> "สิทธิ์ใช้ร้าน C5 ถูกยกเลิก · แสดงรายการแอปสาธารณะ"
-                            access == StoreAccess.State.RETRY -> "เปิดร้าน C5 ไม่ได้ · แสดงรายการแอปสาธารณะ"
-                            else -> "รายการแอปสาธารณะ"
-                        }
-                        list.addView(Ui.text(this, source, 22f, p.ink, bold = true))
-                        list.addView(Ui.text(this, "เปลี่ยน Maps ระหว่าง JStore กับของ C5 ต้องลบตัวเดิมก่อน (คนละลายเซ็น)", 20f, p.muted), lp(-1, -2, top = 4))
-                    }
                     val apps = r.getOrNull()
-                    logRow("install", mapOf("what" to "store-catalog", "count" to apps?.size, "error" to r.exceptionOrNull()?.message))
-                    if (apps.isNullOrEmpty()) list.addView(Ui.text(this, if (apps == null) "โหลดรายการไม่ได้: ${r.exceptionOrNull()?.message}" else "ยังไม่มีแอปในร้าน", 26f, p.muted))
-                    else apps.forEachIndexed { i, a -> list.addView(row(a), lp(-1, -2, top = if (i == 0 && !Edition.PUBLIC) 0 else 10)) }
+                    val error = r.exceptionOrNull()
+                    logRow("install", mapOf("what" to "store-catalog", "count" to apps?.size, "error" to error?.javaClass?.simpleName))
+                    when {
+                        apps == null -> {
+                            val revoked = access == StoreAccess.State.REVOKED
+                            val note = if (revoked) "สิทธิ์ใช้ร้าน C5 ถูกยกเลิก" else "เปิดร้าน C5 ไม่ได้ · ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง"
+                            list.addView(Ui.text(this, note, 26f, p.muted))
+                            if (!revoked) list.addView(smallButton("ลองอีกครั้ง", true) {
+                                d.dismiss()
+                                pickStoreApps()
+                            }, lp(-2, 60, top = 12))
+                        }
+                        apps.isEmpty() -> list.addView(Ui.text(this, "ยังไม่มีแอปในร้าน", 26f, p.muted))
+                        else -> apps.forEachIndexed { i, app -> list.addView(row(app), lp(-1, -2, top = if (i == 0) 0 else 10)) }
+                    }
                     // plan 113: test builds from store/test.json, off by default
                     if (Edition.shows(OwnerRow.STORE_TEST)) list.addView(smallButton("ช่องทดสอบ: ${if (testOn) "เปิด" else "ปิด"}", false) {
                         Prefs.setStoreTest(this, !testOn); logRow("install", mapOf("what" to "store-test", "on" to !testOn)); d.dismiss(); pickStoreApps()
@@ -179,7 +186,14 @@ internal class MainStoreDialog(private val a: MainActivity) {
                     if (t != lastText) { lastText = t; handler.post { storeProgress = t; storeRefresh?.invoke() } }
                 }
                 val r = try { if (AppStore.installApp(this, app, progress)) "ขอติดตั้ง ${app.name} แล้ว: กด ติดตั้ง บนจอ" else "${app.name}: ดาวน์โหลดไม่ผ่าน SHA" }
-                    catch (e: Exception) { logRow("install", mapOf("what" to "store-error", "pkg" to app.pkg, "msg" to e.message)); "ลง ${app.name} ไม่ได้: ${e.message}" }
+                    catch (e: Exception) {
+                        logRow("install", mapOf("what" to "store-error", "pkg" to app.pkg, "error" to e.javaClass.simpleName))
+                        when (e) {
+                            is StoreKeyRefused -> "เปิดร้าน C5 อีกครั้งเพื่อตรวจสอบสิทธิ์"
+                            is java.io.IOException -> "ดาวน์โหลด ${app.name} ไม่สำเร็จ · ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง"
+                            else -> "ลง ${app.name} ไม่ได้: ${e.message}"
+                        }
+                    }
                     finally { updateFlow.updating = false; handler.post { storeProgress = null } }
                 handler.post { setStatus(r) }
             }.start()
