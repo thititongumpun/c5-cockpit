@@ -130,19 +130,6 @@ internal class MainStoreDialog(private val a: MainActivity) {
                     logRow("install", mapOf("what" to "store-catalog", "count" to apps?.size, "error" to r.exceptionOrNull()?.message))
                     if (apps.isNullOrEmpty()) list.addView(Ui.text(this, if (apps == null) "โหลดรายการไม่ได้: ${r.exceptionOrNull()?.message}" else "ยังไม่มีแอปในร้าน", 26f, p.muted))
                     else apps.forEachIndexed { i, a -> list.addView(row(a), lp(-1, -2, top = if (i == 0 && !Edition.PUBLIC) 0 else 10)) }
-                    if (StoreAccess.available()) {
-                        if (!keyed || StoreKey.automatic(this)) {
-                            list.addView(smallButton("ใช้ key เดิม", false) { pair.show { d.dismiss(); pickStoreApps() } }, lp(-2, 60, top = 14))
-                        } else {
-                            list.addView(smallButton("ลบ key เดิม", false) {
-                                ask("ลบ store key?", "ร้านจะกลับไปใช้แหล่งสาธารณะ", "ลบ key") {
-                                    StoreKey.clear(this@with)
-                                    d.dismiss()
-                                    pickStoreApps(enroll = false)
-                                }
-                            }, lp(-2, 60, top = 14))
-                        }
-                    }
                     // plan 113: test builds from store/test.json, off by default
                     if (Edition.shows(OwnerRow.STORE_TEST)) list.addView(smallButton("ช่องทดสอบ: ${if (testOn) "เปิด" else "ปิด"}", false) {
                         Prefs.setStoreTest(this, !testOn); logRow("install", mapOf("what" to "store-test", "on" to !testOn)); d.dismiss(); pickStoreApps()

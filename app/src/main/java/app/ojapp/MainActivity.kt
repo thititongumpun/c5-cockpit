@@ -46,7 +46,6 @@ class MainActivity : Activity() {
     internal val handler = Handler(Looper.getMainLooper())
     internal val updateFlow = MainUpdateFlow(this)
     internal val store = MainStoreDialog(this)
-    internal val pair = MainPairDialog(this)
     internal val storage = MainStorageDialog(this)
     internal val wifi = MainWifiDialog(this)
     internal val carIcon = MainCarIconDialog(this)

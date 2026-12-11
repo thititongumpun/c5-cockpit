@@ -40,15 +40,23 @@ internal fun MainActivity.systemView() = screen {
             button(false, { "เลือก Wi-Fi" }, { "${WifiWatch.saved(context).size} saved" }) { wifi.pickWifi() },
             button(false, { "Wi-Fi auto-join: clear" }, { "${WifiWatch.saved(context).size} saved" }) { setStatus(WifiWatch.forgetAll(context)) },
         )
-        column("ก่อนเข้าศูนย์", 40,
+        column("แผนที่เดิมและก่อนเข้าศูนย์", 40,
+            switchRow("ซ่อนแผนที่เดิมของรถ", { DeviceOwner.mapsHidden(context) }) {
+                if (!DeviceOwner.isOwner(this@systemView)) {
+                    ask("ตั้งสิทธิ์ซ่อนแผนที่", "เชื่อมต่อรถที่หน้าเว็บติดตั้ง C5 App แล้วกด ตั้งสิทธิ์ซ่อนแผนที่เดิม เมื่อเปิดสวิตช์ แอปแผนที่เดิมจะใช้งานไม่ได้จนกว่าจะปิดสวิตช์", "เข้าใจแล้ว") {}
+                } else {
+                    setStatus(DeviceOwner.setMapsHidden(context, !DeviceOwner.mapsHidden(context), "switch"))
+                }
+            },
+            button(false, { if (Edition.PUBLIC) "สิทธิ์ซ่อนแผนที่" else "Device Owner" }, { DeviceOwner.label(DeviceOwner.isOwner(context), DeviceOwner.hidden(context).count { it.value }) }) {
+                if (!DeviceOwner.isOwner(this@systemView)) setStatus("ตั้งสิทธิ์ซ่อนแผนที่จากหน้าเว็บติดตั้ง C5 App ขณะเสียบสาย")
+                else ask("ปลดสิทธิ์ซ่อนแผนที่?", "C5 App จะแสดงแผนที่เดิมของรถทั้งหมด แล้วเลิกเป็น Device Owner · จะตั้งใหม่ได้ต้องเสียบสาย", "ปลดสิทธิ์") {
+                    setStatus(DeviceOwner.release(this@systemView, "button"))
+                }
+            },
             button(false, { "ก่อนเข้าศูนย์" }, { "คืนค่ารถทั้งหมดที่ C5 App เปลี่ยน" }) { askServiceEnter() },
             button(false, { "กลับมาใช้" }, { if (Prefs.serviceMode(context)) "โหมดก่อนเข้าศูนย์: เปิดอยู่" else "" }) {
                 setStatus(ServiceMode.leave(this@systemView).lineSequence().first())
             },
-            owner(OwnerRow.HIDE_CAR_MAPS) { switchRow("ซ่อนแผนที่เดิมของรถ", { DeviceOwner.mapsHidden(context) }) { setStatus(DeviceOwner.setMapsHidden(context, !DeviceOwner.mapsHidden(context), "switch")) } },
-            owner(OwnerRow.DEVICE_OWNER) { button(false, { "Device Owner" }, { DeviceOwner.label(DeviceOwner.isOwner(context), DeviceOwner.hidden(context).count { it.value }) }) {
-                if (!DeviceOwner.isOwner(this@systemView)) setStatus("ตั้งด้วยสาย: tools/install.sh --owner หรือหน้าเว็บติดตั้ง")
-                else ask("ปลด Device Owner?", "C5 App จะแสดงแผนที่เดิมของรถทั้งหมด แล้วเลิกเป็น Device Owner · จะตั้งใหม่ได้ต้องเสียบสายเท่านั้น", "ปลด") { setStatus(DeviceOwner.release(this@systemView, "button")) }
-            } },
         )
 }

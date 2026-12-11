@@ -92,7 +92,7 @@
             </intent-filter>
         </receiver>
         <!-- plan 112: Device Owner, set by cable: adb shell dpm set-device-owner app.ojapp/.DoAdmin -->
-        <receiver android:name=".DoAdmin" android:enabled="${ownerOnly}" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+        <receiver android:name=".DoAdmin" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />

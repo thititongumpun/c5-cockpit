@@ -1,5 +1,5 @@
 import featuresMd from "@docs/02-features.md?raw";
-import keyMd from "@docs/03-store-key.md?raw";
+import storeMd from "@docs/03-store-key.md?raw";
 import { installerPanel, PUBLIC } from "./main";
 import { sections } from "./md";
 import "./style.css";
@@ -68,7 +68,7 @@ const STEPS: Step[] = [
         <li><b>บัญชี Google</b> ไว้ล็อกอินใน microG หลังติดตั้ง</li>
       </ul>
       <div class="figs pair">${fig("media/kit-cable.jpg", "สาย USB-A ↔ USB-A (ตัวผู้ทั้งสองด้าน)")}${d === "phone" ? fig("media/kit-otg.jpg", "หัวแปลง OTG Type-C → USB-A") : ""}</div>
-      <p class="warn">iPhone ใช้ติดตั้งครั้งแรกไม่ได้ (ใช้ได้ตอนใส่ store key ทีหลัง)</p>`,
+      <p class="warn">ใช้มือถือ Android หรือคอมพิวเตอร์เพื่อติดตั้ง</p>`,
   },
   {
     th: "ก่อนเสียบสาย", en: "Before you plug in",
@@ -99,7 +99,7 @@ const STEPS: Step[] = [
       ${fig("media/adb-3.jpg", "ตัวอย่างกล่องรหัสของ Ultimate 2024–25")}
       ${jappLink()}
       <details><summary>ใช้ Max หรือหน้าจอไม่เหมือนรูป ต้องเลือกอะไร?</summary><p>ดูบรรทัด Version ในกล่องบนจอรถ รุ่น Max ยังไม่ได้ยืนยัน ถ้าหาบรรทัดนี้ไม่เจอ ให้เทียบภาพกับ <a href="https://japp.cloud/th/community/omoda-c5-engineering-menu/" target="_blank" rel="noopener noreferrer">คู่มือ OMODA C5</a> ก่อนทำต่อ</p></details>
-      <details><summary>รหัสที่จอรถถาม คือรหัสเข้าร้าน C5 หรือเปล่า?</summary><p>รหัสนี้ใช้กับเมนูของรถเท่านั้น ร้าน C5 เปิดได้จากแท็บระบบหลังติดตั้ง หากจอรถไม่รับรหัส ให้ตรวจว่าเลือก Version ตรงกับจอ แล้วดู <a href="https://japp.cloud/th/community/jaecoo-engineering-menu-password/" target="_blank" rel="noopener noreferrer">คำถามเรื่องรหัสของ JApp</a></p></details>`,
+      <details><summary>ถ้าจอรถไม่รับรหัส</summary><p>ตรวจว่าเลือก Version ตรงกับจอ แล้วดู <a href="https://japp.cloud/th/community/jaecoo-engineering-menu-password/" target="_blank" rel="noopener noreferrer">คำถามเรื่องรหัสของ JApp</a></p></details>`,
   },
   {
     th: "เปิด ADB Switch", en: "ADB on",
@@ -123,7 +123,7 @@ const STEPS: Step[] = [
         <li>กด <b>เชื่อมต่อรถ</b> แล้วเลือกรถในรายการ</li>
         <li>ที่จอรถขึ้น <i>Allow USB debugging?</i> ติ๊ก <b>Always allow</b> แล้วกด <b>Allow</b></li>
         <li>กด <b>ติดตั้ง</b> รอประมาณ 1 นาที จนขึ้น <code>✓ ติดตั้งแล้ว</code> สิทธิ์ต่าง ๆ ให้เองหลังติดตั้ง</li>
-        <li>ถอดสาย</li>
+        <li>ถ้าต้องการซ่อนแผนที่เดิม ให้เสียบสายไว้แล้วกด <b>ตั้งสิทธิ์ซ่อนแผนที่เดิม</b> จากนั้นถอดสายได้</li>
       </ol>
       <details><summary>กด “เชื่อมต่อรถ” แล้วรายการว่าง?</summary>
         <ol>
@@ -144,10 +144,10 @@ const STEPS: Step[] = [
         <li><b>ต่อ Wi-Fi ก่อนเปิดร้าน</b> เปิดฮอตสปอตมือถือหรือ Pocket Wi-Fi แล้วไปที่ C5 App → ระบบ → <b>เลือก Wi-Fi</b> แตะชื่อเครือข่าย ใส่รหัสแล้วกด <b>บันทึก</b> รอให้จอรถแสดงชื่อเครือข่ายที่เชื่อมต่อ</li>
         <li>ระบบ → <b>เปิดร้าน</b>: ติดตั้ง <b>microG</b> ก่อน เปิดแล้วล็อกอินบัญชี Google จากนั้นติดตั้ง Google Maps และ YouTube</li>
         <li>ตั้งภาษา Google Maps เป็น<b>ภาษาไทย</b> (การ์ดเลี้ยวอ่านระยะทางภาษาไทยเท่านั้น)</li>
-        <li><b>ก่อนเปิดแผนที่หน้าปัด</b> ถ้ารถมี JaecooApp ที่ได้รับสิทธิ์ Device Owner ให้ไปที่ JaecooApp → ระบบ → เปิด <b>ปิดการทำงานแผนที่ดั้งเดิม</b> ตรวจรายชื่อแอปที่ซ่อน แล้วกลับมา C5 App → หน้าหลัก → <b>แผนที่หน้าปัด</b> ถ้าไม่พบแผนที่เดิมให้ข้ามขั้นซ่อน หากต้องการคืนค่าให้ปิดสวิตช์เดิม <a href="https://japp.cloud/th/community/disable-native-maps-jaecoo/" target="_blank" rel="noopener noreferrer">ดูวิธีใน JaecooApp</a></li>
+        <li><b>ซ่อนแผนที่เดิมของรถ (ไม่บังคับ)</b> หลังตั้งสิทธิ์ในหน้าเว็บติดตั้ง ให้เปิด C5 App → ระบบ → <b>ซ่อนแผนที่เดิมของรถ</b> ปิดสวิตช์เดิมเพื่อแสดงแผนที่อีกครั้ง</li>
       </ol>
       <p>ถ้ารีสตาร์ทจอรถแล้วเชื่อมต่อไม่ได้ เปิด ADB Switch → Open ใหม่ (ขั้นที่ 5)</p>
-      <div class="onward"><a href="#/features">ดูฟีเจอร์และวิธีใช้ ${icon.arrow}</a><a href="#/key">เปิดร้าน C5 ${icon.arrow}</a></div>`,
+      <div class="onward"><a href="#/features">ดูฟีเจอร์และวิธีใช้ ${icon.arrow}</a><a href="#/store">เปิดร้าน C5 ${icon.arrow}</a></div>`,
   },
 ];
 
@@ -157,7 +157,7 @@ const header = (route: string) => `
     <nav aria-label="เมนู">
       <a href="#/install" ${route === "install" ? 'aria-current="page"' : ""}>ติดตั้ง</a>
       <a href="#/features" ${route === "features" ? 'aria-current="page"' : ""}>ฟีเจอร์</a>
-      <a href="#/key" ${route === "key" ? 'aria-current="page"' : ""}>ร้าน C5</a>
+      <a href="#/store" ${route === "store" ? 'aria-current="page"' : ""}>เปิดร้าน C5</a>
     </nav>
   </header>`;
 
@@ -182,6 +182,7 @@ function home() {
       <h1>C5 App</h1>
       <p class="lead">แอปเสริมจอกลาง Omoda C5: แผนที่และการ์ดเลี้ยวบนหน้าปัด ปิด DMS เอง ท่าปัดสั่งแอร์ และอีกหลายอย่าง</p>
       <a class="primary" href="#/install">เริ่มติดตั้ง ${icon.arrow}</a>
+      <a class="ghost" href="#/store">เปิดร้าน C5 ${icon.arrow}</a>
       <p class="fine">ใช้มือถือ Android หรือคอม กับสาย USB หนึ่งเส้น ติดตั้งครั้งเดียว อัปเดตเอง</p>
     </section>
     <section class="route">
@@ -226,14 +227,15 @@ function doc(md: string, cls: string) {
 }
 
 function render() {
-  const [route = "", sub] = location.hash.replace(/^#\/?/, "").split("/");
-  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "key" ? doc(keyMd, "key") : home();
+  const [requested = "", sub] = location.hash.replace(/^#\/?/, "").split("/");
+  const route = requested === "key" ? "store" : requested;
+  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "store" ? doc(storeMd, "store") : home();
   app.replaceChildren(h(header(route) + `<div class="wrap">${page}</div>` + footer()));
   if (route === "install") {
     const extra = STEPS[store.step].extra;
     if (extra) document.getElementById("extra")!.append(extra());
   }
-  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", key: "ร้าน C5" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", key: "ร้าน C5" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
+  document.title = { install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5" }[route] ? `${{ install: "ติดตั้ง", features: "ฟีเจอร์", store: "เปิดร้าน C5" }[route as "install"]} · C5 App` : "C5 App · แอปเสริมจอกลาง Omoda C5";
   if (sub) document.getElementById("s" + sub)?.scrollIntoView();
 }
 

@@ -27,7 +27,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // The ONE place a shell command runs: anything outside the allow-list throws.
 async function shell(cmd: string): Promise<string> {
-  if (!isAllowed(cmd, PUBLIC)) throw new Error("command not allowed: " + cmd);
+  if (!isAllowed(cmd)) throw new Error("command not allowed: " + cmd);
   return (await adb!.subprocess.noneProtocol.spawnWaitText(cmd)).trim();
 }
 
@@ -64,7 +64,7 @@ function button(label: string, fn: () => Promise<void>): HTMLButtonElement {
 
 const installBtn = button("ติดตั้ง", doInstall);
 const grantBtn = button("ให้สิทธิ์อีกครั้ง", doGrants);
-const ownerBtn = PUBLIC ? null : button("ตั้ง C5 App เป็น Device Owner", doOwner);
+const ownerBtn = button("ตั้งสิทธิ์ซ่อนแผนที่เดิม", doOwner);
 const status = el("p", "", "status");
 
 function installLabel() {
@@ -92,7 +92,7 @@ async function connect() {
   report("เชื่อมต่อแล้ว · พร้อมติดตั้ง");
   installBtn.textContent = installLabel();
   installBtn.hidden = grantBtn.hidden = false;
-  if (ownerBtn) ownerBtn.hidden = false;
+  ownerBtn.hidden = !installed;
 }
 
 async function doInstall() {
@@ -116,6 +116,7 @@ async function doInstall() {
         installed = now;
         report(`✓ ติดตั้งแล้ว ${now!.versionName}`);
         installBtn.textContent = installLabel();
+        ownerBtn.hidden = false;
         return;
       }
       await sleep(2000);
@@ -140,22 +141,27 @@ async function doGrants() {
 
 async function doOwner() {
   if (!installed) throw new Error("ติดตั้ง C5 App ก่อน");
-  const cur = parseOwner(await shell(OWNER_STATE_CMD));
-  if (cur === "app.ojapp") return say("✓ C5 App เป็น Device Owner อยู่แล้ว");
-  if (cur) return say(`! ${cur} เป็น Device Owner อยู่ · ต้องปลดก่อน (JaecooApp → System → Clear Device Owner)`);
+  const current = parseOwner(await shell(OWNER_STATE_CMD));
+  if (current === "c5") return report("✓ ตั้งสิทธิ์แล้ว · เปิด C5 App → ระบบ → ซ่อนแผนที่เดิมของรถ");
+  if (current === "other") return report("ตั้งสิทธิ์ไม่ได้: รถมีผู้ดูแลระบบอยู่แล้ว · ใช้งาน C5 App ส่วนอื่นต่อได้");
+  if (current === "unknown") return report("ตรวจสอบสิทธิ์ผู้ดูแลระบบไม่ได้ · ลองเชื่อมต่ออีกครั้ง");
+  if (!window.confirm("ตั้ง C5 App เป็น Device Owner เพื่อซ่อนและคืนแผนที่เดิมหรือไม่? คุณเปิดหรือปิดการซ่อนใน C5 App ได้")) return;
+  report("กำลังตั้งสิทธิ์ซ่อนแผนที่เดิม…");
   const out = await shell(OWNER_SET_CMD);
   say(out);
   const now = parseOwner(await shell(OWNER_STATE_CMD));
-  say(now === "app.ojapp" ? "✓ C5 App เป็น Device Owner แล้ว" : "! ตั้งไม่สำเร็จ · ถ้าข้อความข้างบนพูดถึง accounts: ต้องเอาบัญชี Google ใน microG ออกก่อน แล้วล็อกอินใหม่ทีหลัง");
+  report(now === "c5"
+    ? "✓ ตั้งสิทธิ์แล้ว · เปิด C5 App → ระบบ → ซ่อนแผนที่เดิมของรถ"
+    : "ตั้งสิทธิ์ไม่สำเร็จ · Android อาจจำกัดการตั้งค่านี้เมื่อรถมีบัญชีหรือผู้ใช้อื่น · ดูรายละเอียดการติดตั้ง");
 }
 
-/** The installer: connect, install, grants (and Device Owner on the owner build), with its log. */
+/** The installer connects, installs, and offers explicit Device Owner setup for native maps. */
 export function installerPanel(): HTMLElement {
   const box = el("div", "", "installer");
   const connectBtn = button("เชื่อมต่อรถ", connect);
   connectBtn.className = "primary";
   installBtn.hidden = grantBtn.hidden = true;
-  if (ownerBtn) ownerBtn.hidden = true;
+  ownerBtn.hidden = true;
   const details = el("details");
   const copy = el("button", "คัดลอกบันทึก");
   copy.onclick = async () => {
@@ -167,7 +173,7 @@ export function installerPanel(): HTMLElement {
     }
   };
   details.append(el("summary", "ดูรายละเอียดการติดตั้ง"), copy, log);
-  box.append(phase, connectBtn, status, installBtn, grantBtn, ...(ownerBtn ? [ownerBtn] : []), details);
+  box.append(phase, connectBtn, status, installBtn, grantBtn, ownerBtn, details);
   if (!navigator.usb) report("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
   return box;
 }

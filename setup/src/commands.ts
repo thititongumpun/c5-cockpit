@@ -35,20 +35,30 @@ export const DUMPSYS_CMD = "dumpsys package app.ojapp";
 export const OWNER_STATE_CMD = "dumpsys device_policy";
 export const OWNER_SET_CMD = "dpm set-device-owner app.ojapp/.DoAdmin";
 
-/** Package named in the "Device Owner" block of `dumpsys device_policy`; null when the car has no Device Owner. */
-export function parseOwner(out: string): string | null {
-  const i = out.indexOf("Device Owner:");
-  if (i < 0) return null;
-  return /package=(\S+)/.exec(out.slice(i))?.[1] ?? null;
+type OwnerState = "c5" | "other" | "none" | "unknown";
+
+/** An unrecognizable policy dump cannot establish that provisioning is safe. */
+export function parseOwner(out: string): OwnerState {
+  const lines = out.split(/\r?\n/);
+  const owner = lines.findIndex((line) => /^\s*Device Owner:\s*$/.test(line));
+  if (owner >= 0) {
+    const indent = lines[owner].search(/\S/);
+    for (const line of lines.slice(owner + 1)) {
+      if (!line.trim()) continue;
+      if (line.search(/\S/) <= indent) break;
+      const pkg = /^\s*package=([A-Za-z0-9_.]+)\s*$/.exec(line)?.[1];
+      if (pkg) return pkg === "app.ojapp" ? "c5" : "other";
+    }
+    return "unknown";
+  }
+  if (lines.some((line) => /^\s*Profile Owner(?: \(User \d+\))?:\s*$/.test(line))) return "other";
+  return lines.some((line) => /^Current Device Policy Manager state:\s*$/.test(line)) ? "none" : "unknown";
 }
 
-const BASE_ALLOWED = [...GRANTS, INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model"];
-// Statically empty in a VITE_PUBLIC=1 build so the bundle holds no owner command at all.
-const OWNER_CMDS = import.meta.env.VITE_PUBLIC === "1" ? [] : [OWNER_STATE_CMD, OWNER_SET_CMD];
-export const allowedFor = (isPublic: boolean): Set<string> => new Set([...BASE_ALLOWED, ...(isPublic ? [] : OWNER_CMDS)]);
+const ALLOWED = new Set([...GRANTS, INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model", OWNER_STATE_CMD, OWNER_SET_CMD]);
 const PUSH_ALLOWED = new Set<string>([DEX_PATH, APK_PATH]);
 
-export const isAllowed = (cmd: string, isPublic = false): boolean => allowedFor(isPublic).has(cmd);
+export const isAllowed = (cmd: string): boolean => ALLOWED.has(cmd);
 export const isPushAllowed = (path: string): boolean => PUSH_ALLOWED.has(path);
 
 export async function sha256Hex(buf: ArrayBuffer | Uint8Array): Promise<string> {

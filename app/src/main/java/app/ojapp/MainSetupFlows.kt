@@ -38,7 +38,7 @@ internal fun MainActivity.backupOnStart() {
 internal fun MainActivity.askServiceEnter() = ask("คืนค่าก่อนเข้าศูนย์?",
     "C5 App จะปิดสวิตช์ทั้งหมด แสดงแถบล่าง คืนค่าปุ่ม Favorite และหน้าต่างลอย และปิด Accessibility ของ C5 App (กด กลับมาใช้ เพื่อเปิดคืน)", "คืนค่า") {
     val r = ServiceMode.enter(this)
-    ask("คืนค่าแล้ว", r + "\n\nที่ต้องทำเอง: ปิด Notification access ของ C5 App · สวิตช์ ADB ของรถ → Close · ถ้าเคยลบ TurboDog: adb shell cmd package install-existing com.astrob.turbodog · ถ้า C5 App เป็น Device Owner: ปลดที่ ระบบ → Device Owner ก่อนถอนแอป", "รับทราบ") {}
+    ask("คืนค่าแล้ว", r + "\n\nที่ต้องทำเอง: ปิด Notification access ของ C5 App · สวิตช์ ADB ของรถ → Close · ถ้าเคยลบ TurboDog: adb shell cmd package install-existing com.astrob.turbodog · ถ้า C5 App เป็น Device Owner: ปลดจากแท็บระบบก่อนถอนแอป", "รับทราบ") {}
 }
 
 /** Electricity price in THB per kWh, entered once; trips store the price they ended with. */

@@ -32,21 +32,14 @@ describe("device owner (plan 112)", () => {
     expect(isAllowed("dpm set-device-owner com.example.jaecooapp/.JaecooDeviceAdminReceiver")).toBe(false);
     expect(GRANTS.includes(OWNER_SET_CMD)).toBe(false);
   });
-  // shape assumed, replace with real output from the rehearsal (plan 112 A7)
-  const block = (pkg: string) => `Device Owner:\n  admin=ComponentInfo{${pkg}/x.Admin}\n  name=Admin\n  package=${pkg}\n`;
-  it("parseOwner", () => {
-    expect(parseOwner("Some header\n" + block("app.ojapp"))).toBe("app.ojapp");
-    expect(parseOwner(block("com.example.jaecooapp"))).toBe("com.example.jaecooapp");
-    expect(parseOwner("Current Device Policy Manager state:\n  Enabled Device Admins (User 0):\n")).toBeNull();
-  });
-});
-
-describe("public build", () => {
-  it("drops the owner-only commands", () => {
-    expect(isAllowed(OWNER_SET_CMD, true)).toBe(false);
-    expect(isAllowed(OWNER_STATE_CMD, true)).toBe(false);
-    expect(isAllowed(OWNER_SET_CMD, false)).toBe(true);
-    for (const g of GRANTS) { expect(isAllowed(g, true)).toBe(true); expect(isAllowed(g, false)).toBe(true); }
+  const block = (pkg: string) => `Current Device Policy Manager state:\n  Device Owner:\n    admin=ComponentInfo{${pkg}/x.Admin}\n    package=${pkg}\n`;
+  it("distinguishes an eligible car, C5, a conflicting owner, and unknown output", () => {
+    expect(parseOwner(block("app.ojapp"))).toBe("c5");
+    expect(parseOwner(block("com.example.other"))).toBe("other");
+    expect(parseOwner("Current Device Policy Manager state:\n  Enabled Device Admins (User 0):\n")).toBe("none");
+    expect(parseOwner("Current Device Policy Manager state:\n  Profile Owner (User 10):\n    package=com.example.other")).toBe("other");
+    expect(parseOwner("Current Device Policy Manager state:\n  Device Owner:\n    admin=unknown\n  Profile Owner (User 10):\n    package=app.ojapp")).toBe("unknown");
+    expect(parseOwner("Permission Denial: can't dump device_policy")).toBe("unknown");
   });
 });
 

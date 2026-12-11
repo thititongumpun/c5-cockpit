@@ -7,7 +7,7 @@ An add-on app for the Omoda C5 head unit (Android 11). No API key needed, no log
 ## ทำอะไรได้บ้าง
 
 - การ์ดเลี้ยวของ Google Maps บนหน้าปัด
-- แผนที่บนหน้าปัด (OpenStreetMap หรือแผนที่ออฟไลน์)
+- แผนที่บนหน้าปัด (OpenStreetMap หรือแผนที่ออฟไลน์) และซ่อนหรือคืนแผนที่เดิมของรถจาก C5 App
 - เพลงที่กำลังเล่นบนหน้าปัด
 - ปิด DMS (กล้องจับตาคนขับ) เองเมื่อรถพร้อมขับ
 - ปุ่ม Favorite → กล้อง 360
@@ -20,7 +20,7 @@ An add-on app for the Omoda C5 head unit (Android 11). No API key needed, no log
 
 1. [ติดตั้ง](docs/01-install.md)
 2. [ฟีเจอร์และวิธีใช้](docs/02-features.md)
-3. [Store key (ไม่บังคับ)](docs/03-store-key.md)
+3. [เปิดร้าน C5](docs/03-store-key.md)
 
 หน้าเว็บติดตั้ง / Setup page: `https://thititongumpun.github.io/c5-cockpit/` (GitHub Pages ของ repo นี้)
 
