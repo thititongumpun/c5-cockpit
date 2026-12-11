@@ -109,10 +109,10 @@ internal class MainStoreDialog(private val a: MainActivity) {
                 val t = if (testOn) try { Result.success(AppStore.fetchCatalog(this, "test.json")) } catch (e: Exception) { Result.failure(e) } else null
                 handler.post {
                     // revoked key: cleared above; reopen keyless with the reason in the status bar
-                    if (refused) { if (!isDestroyed && d.isShowing) { setStatus("key ใช้ไม่ได้แล้ว (ถูกยกเลิก) · ติดต่อเจ้าของ"); d.dismiss(); pickStoreApps() }; return@post }
+                    if (refused) { if (!isDestroyed && d.isShowing) { setStatus("key ใช้ไม่ได้แล้ว (ถูกยกเลิก) · ติดต่อผู้พัฒนา"); d.dismiss(); pickStoreApps() }; return@post }
                     list.removeAllViews()
                     if (Edition.PUBLIC) {
-                        list.addView(Ui.text(this, if (keyed) "ร้านของเจ้าของ (มี key)" else "ไม่มี key: microG จาก GitHub · Maps, YouTube จาก JStore (ไม่มีเลนและเลี้ยวถัดไป)", 22f, p.ink, bold = true))
+                        list.addView(Ui.text(this, if (keyed) "ร้านของผู้พัฒนา (มี key)" else "ไม่มี key: microG จาก GitHub · Maps, YouTube จาก JStore (ไม่มีเลนและเลี้ยวถัดไป)", 22f, p.ink, bold = true))
                         list.addView(Ui.text(this, "เปลี่ยน Maps ระหว่าง JStore กับของ C5 ต้องลบตัวเดิมก่อน (คนละลายเซ็น)", 20f, p.muted), lp(-1, -2, top = 4))
                     }
                     val apps = r.getOrNull()

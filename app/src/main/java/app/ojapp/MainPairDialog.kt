@@ -68,7 +68,7 @@ internal class MainPairDialog(private val a: MainActivity) {
                 addView(line {
                     addView(img, lp(420, 420))
                     addView(col {
-                        addView(dialogHeader("ใส่ store key", "จากเจ้าของร้าน", p.muted, smallButton("ปิด", false) { d.dismiss() }))
+                        addView(dialogHeader("ใส่ store key", "จากผู้พัฒนา", p.muted, smallButton("ปิด", false) { d.dismiss() }))
                         addView(Ui.text(context, "สแกนด้วยมือถือ พิมพ์รหัสนี้ในมือถือ แล้วกด ส่ง key ไปที่รถ", 30f, p.ink), lp(-1, -2, top = 24))
                         addView(code, lp(-1, -2, top = 16))
                         addView(status, lp(-1, -2, top = 12))

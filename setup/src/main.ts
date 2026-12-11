@@ -2,11 +2,9 @@ import { Adb, AdbDaemonTransport } from "@yume-chan/adb";
 import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbDaemonWebUsbDeviceManager } from "@yume-chan/adb-daemon-webusb";
 import { ReadableStream } from "@yume-chan/stream-extra";
-import "./style.css";
 import { APK_PATH, CLEANUP_CMD, DEX_PATH, DUMPSYS_CMD, INSTALL_CMD, MICROG_PATH_CMD, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, parseOwner, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, sha256Hex, type Installed } from "./commands";
 
-const PUBLIC = import.meta.env.VITE_PUBLIC === "1";
-const app = document.getElementById("app")!;
+export const PUBLIC = import.meta.env.VITE_PUBLIC === "1";
 let adb: Adb | undefined;
 let installed: Installed | null = null;
 let target: { versionCode: number; versionName: string; sha256: string } | undefined;
@@ -71,10 +69,10 @@ function installLabel() {
 
 async function connect() {
   const mgr = AdbDaemonWebUsbDeviceManager.BROWSER;
-  if (!mgr) return say("ใช้ Chrome หรือ Edge บนคอม/มือถือ Android");
+  if (!mgr) return say("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
   const dev = await mgr.requestDevice();
-  if (!dev) return say("ไม่ได้เลือกอุปกรณ์");
-  say("กด อนุญาต บนจอรถ");
+  if (!dev) return say("ไม่ได้เลือกรถ: ถ้าไม่มีชื่อให้เลือก เช็กว่าเปิด ADB Switch แล้ว และสายเป็นสายส่งข้อมูล");
+  say("ที่จอรถ: ติ๊ก Always allow แล้วกด Allow");
   const transport = await AdbDaemonTransport.authenticate({
     serial: dev.serial,
     connection: await dev.connect(),
@@ -143,25 +141,14 @@ async function doOwner() {
   say(now === "app.ojapp" ? "✓ C5 App เป็น Device Owner แล้ว" : "! ตั้งไม่สำเร็จ · ถ้าข้อความข้างบนพูดถึง accounts: ต้องเอาบัญชี Google ใน microG ออกก่อน แล้วล็อกอินใหม่ทีหลัง");
 }
 
-function init() {
-  app.append(el("h1", "ติดตั้ง C5 App"));
-  const tips = el("ul");
-  for (const t of [
-    "เปิดสวิตช์ ADB บนรถ (ดูคู่มือติดตั้ง)",
-    "เสียบสาย USB ที่ช่อง CarPlay / Android Auto",
-    "มือถือ: ใช้ตัวแปลง OTG (มือถือต้องเป็นโฮสต์) · คอม: ปิด adb ที่รันอยู่ (adb kill-server)",
-  ]) tips.append(el("li", t));
+/** The installer: connect, install, grants (and Device Owner on the owner build), with its log. */
+export function installerPanel(): HTMLElement {
+  const box = el("div", "", "installer");
   const connectBtn = button("เชื่อมต่อรถ", connect);
+  connectBtn.className = "primary";
   installBtn.hidden = grantBtn.hidden = true;
   if (ownerBtn) ownerBtn.hidden = true;
-  if (PUBLIC) {
-    const video = el("video");
-    video.controls = true;
-    video.preload = "none";
-    video.src = "adb-switch.mp4";
-    app.append(el("p", "วิธีเปิด ADB Switch"), video);
-  }
-  app.append(tips, connectBtn, status, installBtn, grantBtn, ...(ownerBtn ? [ownerBtn] : []), log);
-  if (!navigator.usb) say("ใช้ Chrome หรือ Edge บนคอม/มือถือ Android");
+  box.append(connectBtn, status, installBtn, grantBtn, ...(ownerBtn ? [ownerBtn] : []), log);
+  if (!navigator.usb) say("เบราว์เซอร์นี้ต่อสาย USB ไม่ได้: ใช้ Chrome หรือ Edge บนคอม หรือ Chrome บนมือถือ Android");
+  return box;
 }
-init();
