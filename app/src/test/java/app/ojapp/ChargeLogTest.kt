@@ -35,6 +35,10 @@ class TelemetryLowV12Test {
         assertFalse(Telemetry.lowV12(11.8, 2))
         assertTrue(Telemetry.lowV12(11.79, 2))
         assertFalse(Telemetry.lowV12(11.0, 1))
+        assertFalse(Telemetry.restLowV12(13.1))
+        assertFalse(Telemetry.restLowV12(12.8))
+        assertTrue(Telemetry.restLowV12(12.79))
+        assertFalse(Telemetry.restLowV12(null))
         assertFalse(Telemetry.lowV12(null, 2))
         assertFalse(Telemetry.lowV12(11.0, null))
     }

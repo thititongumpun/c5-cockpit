@@ -42,6 +42,8 @@ object Telemetry {
     fun ibsVolts(v: IntArray): Double? = if (v.size < 2) null else Math.round((((v[0] shl 8) + v[1]) / 1024.0 + 3.0) * 100) / 100.0
     /** 12 V below 11.8 at READY means trouble: the DC-DC holds ~14 V while driving. With the car off readings sag, so no warning. Pure. */
     fun lowV12(v: Double?, power: Int?): Boolean = v != null && v < 11.8 && power == 2
+    /** Lithium 12 V at rest (car off a few minutes, DC-DC stopped) sits near 13 V; below 12.8 it is running down. Pure. */
+    fun restLowV12(v: Double?): Boolean = v != null && v < 12.8
     private var lowWarned = false
     private var readyAt = 0L
     private val main = Handler(Looper.getMainLooper())

@@ -66,9 +66,20 @@ object Tg {
         return err == null
     }
 
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private const val REST_MS = 3 * 60_000L // the head unit stays awake ~5 min after car off; by 3 min the DC-DC has stopped
+
+    /** A few minutes after car off: /status gets the resting 12 V, and a low one is pushed to Telegram. */
+    private fun rest(c: Context) {
+        postStatus(c)
+        val v = Telemetry.v12
+        if (Telemetry.restLowV12(v) && Prefs.tgNotify(c)) notify(c, "batt", "⚠️ แบต 12V ต่ำ $v V (ดับรถแล้ว 3 นาที) ควรเช็คแบต")
+    }
+
     /** Main thread, after every power change: car off sends the snapshot; READY sends last month's totals once. */
     fun onPower(c: Context, mode: Int) {
         if (mode == 1) Thread { try { postStatus(c) } catch (_: Throwable) {} }.start()
+        if (mode == 1) main.postDelayed({ if (Telemetry.power != 2) Thread { try { rest(c) } catch (_: Throwable) {} }.start() }, REST_MS)
         else if (mode == 2 && Prefs.tgNotify(c)) monthly(c)
     }
 
