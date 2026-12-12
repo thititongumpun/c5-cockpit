@@ -21,6 +21,10 @@ object TgText {
         return parts.joinToString(" · ")
     }
 
+    /** The resting 12 V, 3 min after car off: `12V 13.1 V (ดับรถแล้ว 3 นาที)`, or the ⚠️ alert when low. */
+    fun rest(v: Double): String =
+        if (Telemetry.restLowV12(v)) "⚠️ แบต 12V ต่ำ ${f1(v)} V (ดับรถแล้ว 3 นาที) ควรเช็คแบต" else "12V ${f1(v)} V (ดับรถแล้ว 3 นาที)"
+
     /** `พ.ย. 2026: 42 ทริป · 812 กม. · 118 kWh · ฿555` */
     fun month(label: String, t: TripStore.Totals) =
         "$label: ${t.count} ทริป · ${Math.round(t.km)} กม. · ${Math.round(t.kwh)} kWh · ฿${Math.round(t.cost)}"
@@ -84,18 +88,21 @@ object Tg {
         Prefs.setTgOutbox(c, left)
     }
 
-    /** A few minutes after car off: try /status with the resting 12 V; a low one is queued as an alert (usually sent at the next start). */
+    @Volatile private var tripWaits = false // owner 2026-12-12: the resting 12 V follows every trip message, not only a low one
+
+    /** A few minutes after car off: try /status with the resting 12 V; after a trip (or when low) it is queued as a message (usually sent at the next start). */
     private fun rest(c: Context) {
         postStatus(c)
-        val v = Telemetry.v12
-        if (Telemetry.restLowV12(v) && Prefs.tgNotify(c)) send(c, "batt", "⚠️ แบต 12V ต่ำ $v V (ดับรถแล้ว 3 นาที) ควรเช็คแบต")
+        val v = Telemetry.v12 ?: return
+        val afterTrip = tripWaits.also { tripWaits = false }
+        if (Prefs.tgNotify(c) && (afterTrip || Telemetry.restLowV12(v))) send(c, "batt", TgText.rest(v))
     }
 
     /** Main thread, after every power change: car off sends the snapshot; READY sends last month's totals once. */
     fun onPower(c: Context, mode: Int) {
         if (mode == 1) Thread { try { postStatus(c) } catch (_: Throwable) {} }.start()
         if (mode == 1) main.postDelayed({ if (Telemetry.power != 2) Thread { try { rest(c) } catch (_: Throwable) {} }.start() }, REST_MS)
-        else if (mode == 2 && Prefs.tgNotify(c)) monthly(c)
+        else if (mode == 2) { tripWaits = false; if (Prefs.tgNotify(c)) monthly(c) }
     }
 
     private fun monthly(c: Context) {
@@ -109,6 +116,7 @@ object Tg {
     /** Main thread, from [TripRecorder.end] once a car-off trip is saved. */
     fun tripSaved(c: Context, t: Trip) {
         if (!Prefs.tgNotify(c)) return
+        tripWaits = true
         Thread { try { send(c, "trip", TgText.trip(t)) } catch (_: Throwable) {} }.start() // at once: the Wi-Fi is gone seconds after car off
     }
 }

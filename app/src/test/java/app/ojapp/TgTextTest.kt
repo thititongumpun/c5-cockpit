@@ -17,6 +17,8 @@ class TgTextTest {
     }
 
     @Test fun tripTextOmitsMissingParts() {
+        assertEquals("12V 13.1 V (ดับรถแล้ว 3 นาที)", TgText.rest(13.13))
+        assertEquals("⚠️ แบต 12V ต่ำ 12.5 V (ดับรถแล้ว 3 นาที) ควรเช็คแบต", TgText.rest(12.5))
         assertEquals("ทริป 3.0 กม.", TgText.trip(trip(km = 3.0, kwh = null, soc0 = null, soc1 = null)))
         assertEquals("ทริป 3.0 กม. · 0.4 kWh", TgText.trip(trip(km = 3.0, kwh = 0.4, price = 0.0, soc0 = 66.9, soc1 = null)))
     }
