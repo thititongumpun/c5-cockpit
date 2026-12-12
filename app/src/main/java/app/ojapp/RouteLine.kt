@@ -378,6 +378,12 @@ object RouteLine {
     /** Maps' bare saved-place label with no place in it ("ที่ทำงาน", "บ้าน"): useless to geocode. */
     fun isBareLabel(name: String) = name.trim() in setOf("บ้าน", "ที่ทำงาน", "Home", "Work")
 
+    /** Maps' own home label, bare or wrapped around the address ("บ้าน (441 …)"). */
+    fun isHomeLabel(name: String) = name.trim().let { it == "บ้าน" || it.equals("Home", true) || Regex("""^(?:บ้าน|Home)\s*\(""").containsMatchIn(it) }
+
+    /** "lat,lng" from the Home button -> a place, null when unset or unreadable. */
+    fun homePlace(raw: String?): Place? = raw?.split(",")?.takeIf { it.size == 2 }?.let { (a, b) -> a.trim().toDoubleOrNull()?.let { la -> b.trim().toDoubleOrNull()?.let { Place("บ้าน", la, it) } } }
+
     /** What to geocode: "ที่ทำงาน (อาคารตัวอย่าง …)" / "บ้าน (…)" are Maps' own labels wrapped around the place. */
     fun geoQuery(name: String): String = Regex("""^(?:บ้าน|ที่ทำงาน)\s*\((.+)\)$""").find(name.trim())?.groupValues?.get(1)?.trim() ?: name.trim()
 
@@ -439,6 +445,7 @@ object RouteLine {
         private val places: () -> List<Place> = { emptyList() }, private val savePlace: (Place) -> Unit = {},
         private val geocode: (GeoReq) -> Unit = {},
         private val baseNoTolls: () -> Boolean = { false },
+        private val home: () -> Place? = { null },
     ) {
         private var screenName: String? = null // destination name last read from Maps' directions screen
         private var screenAt = 0L
@@ -649,7 +656,8 @@ object RouteLine {
                 val name = screenName?.takeIf { now - screenAt <= SCREEN_MS }
                 screenName = null // one navigation per reading
                 tripName = name
-                val byName = name?.let { n -> saved.firstOrNull { sameName(it.label, n) } }
+                // car 2026-12-12 11:02: Maps' "บ้าน" matched saved "ร้านบ้านตัวอย่าง …" and "… หมู่บ้าน…" by substring; home is the Home button's point
+                val byName = name?.let { n -> if (isHomeLabel(n)) home() else saved.firstOrNull { !isBareLabel(n) && sameName(it.label, n) } }
                 byName?.let { named += it }
                 // km-only saved-place guesses only when the trip has no name at all (plan 039)
                 queue += listOfNotNull(byName) + if (name == null) candidates(saved, lat, lon, remain) else emptyList()
@@ -757,7 +765,7 @@ object RouteLine {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var app: Context? = null
     private val core = Core(::startFetch, { app?.let(EvStations::hasNetwork) ?: true }, ::log,
-        { app?.let(Prefs::places) ?: emptyList() }, { p -> app?.let { Prefs.setPlaces(it, mergePlace(Prefs.places(it), p)) } }, ::startGeocode, { noTolls })
+        { app?.let(Prefs::places) ?: emptyList() }, { p -> app?.let { Prefs.setPlaces(it, mergePlace(Prefs.places(it), p)) } }, ::startGeocode, { noTolls }, { homePlace(app?.let(Prefs::home)) })
 
     val version get() = core.version
     val js get() = core.js

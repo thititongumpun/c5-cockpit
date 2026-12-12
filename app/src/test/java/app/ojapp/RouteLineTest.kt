@@ -496,6 +496,23 @@ class RouteLineTest {
         assertEquals("learned_none", rows.last()["why"])
     }
 
+    @Test fun mapsTrip_homeLabel_goesToTheHomeButtonPoint() {
+        // car 2026-12-12 11:02: "บ้าน" matched saved "ร้านบ้านตัวอย่าง …" / "… หมู่บ้าน…" by substring
+        val saved = listOf(RouteLine.Place("บ้านสวนตัวอย่าง สาขา 2", 13.9, 100.4), RouteLine.Place("ตลาดตัวอย่าง / ซอย หมู่บ้านตัวอย่าง", 13.801, 100.501))
+        val home = RouteLine.Place("บ้าน", 13.81, 100.51)
+        val trip = nav(sub = "9 นาที · 1.7 กม. · จะมาถึง 17:01 น.")
+        for (label in listOf("บ้าน", "บ้าน (12 ถนนตัวอย่าง)")) {
+            reqs.clear()
+            val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {}, home = { home })
+            c.onScreenName(label, 500)
+            c.onFix(13.8, 100.5, 0.0, 0.0, trip, 1000)
+            assertEquals(1, reqs.size); assertEquals(home.lat, reqs[0].toLat, 1e-9); assertEquals(home.lon, reqs[0].toLon, 1e-9)
+            assertEquals("บ้าน", rows.last { it["what"] == "cands" }["byName"])
+        }
+        assertTrue(RouteLine.isHomeLabel("Home")); assertFalse(RouteLine.isHomeLabel("บ้านสวนตัวอย่าง"))
+        assertEquals(null, RouteLine.homePlace(null)); assertEquals(home, RouteLine.homePlace("13.81, 100.51"))
+    }
+
     @Test fun mapsTrip_guessFitsTheOtherTollWay_isShown() {
         val saved = listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925))
         val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
