@@ -133,6 +133,9 @@ object Prefs {
     /** #87: Telegram trip + monthly summaries (the Worker sends them); [tgMonthSent] = "YYYY-MM" of the last month already sent. */
     fun tgNotify(c: Context) = p(c).getBoolean("tgNotify", true)
     fun setTgNotify(c: Context, on: Boolean) = p(c).edit().putBoolean("tgNotify", on).apply()
+    /** Telegram texts that failed to send (no network after car off: the pocket Wi-Fi loses power, the car SIM has no DNS); sent on the next upload. */
+    fun tgOutbox(c: Context): List<String> = p(c).getString("tgOutbox", null)?.let { org.json.JSONArray(it) }?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
+    fun setTgOutbox(c: Context, v: List<String>) = p(c).edit().putString("tgOutbox", org.json.JSONArray(v.takeLast(10)).toString()).apply()
     fun tgMonthSent(c: Context) = p(c).getString("tgMonthSent", null)
     fun setTgMonthSent(c: Context, key: String) = p(c).edit().putString("tgMonthSent", key).apply()
     fun elecPrice(c: Context) = p(c).getString("elecPrice", null)?.toDoubleOrNull() ?: 0.0 // THB/kWh (EV: no fuel)

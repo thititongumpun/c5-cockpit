@@ -86,6 +86,7 @@ object AutoUpload {
         lastAttempt = now
         val r = try { LogUploader.run(app) } catch (e: Exception) { "Upload error: ${e.message}" }
         try { Tg.postStatus(app) } catch (_: Throwable) {} // #87: /status stays as fresh as the last upload
+        try { Tg.flush(app) } catch (_: Throwable) {}
         if (ok(r)) { failures = 0; schedule(PERIOD_MS) } else { failures++; schedule(backoffMs(failures)) }
         status = "${SimpleDateFormat("HH:mm", Locale.US).format(Date())} $reason: $r"
         if (r != "Nothing to upload")
