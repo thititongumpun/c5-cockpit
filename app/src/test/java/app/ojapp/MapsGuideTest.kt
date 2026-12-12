@@ -76,9 +76,10 @@ class MapsGuideTest {
         assertEquals("ถนน ตัวอย่าง", st[1].road); assertEquals(7L, st[1].man)
         val g = MapsGuide.google(st)!!
         assertEquals("left", g.kind); assertEquals(100L, g.stepM); assertEquals("ถนน ตัวอย่าง", g.road); assertEquals("right", g.then); assertEquals(90L, g.thenM)
-        assertEquals("7:100:ถนน ตัวอย่าง", g.id)
-        // the same junction with another distance / road is another step identity
-        assertTrue(MapsGuide.google(MapsGuide.steps(info(start, cstep(7, 120, "แล้ว เลี้ยวซ้าย"))))!!.id != g.id)
+        assertEquals("7:ถนน ตัวอย่าง", g.id)
+        // car log 2026-12-12: the current step's metres count down while driving (58, 52, 49 …), so they are not part of the identity
+        assertEquals(g.id, MapsGuide.google(MapsGuide.steps(info(start, cstep(7, 95, "แล้ว เลี้ยวซ้าย", "ถนน ตัวอย่าง"))))!!.id)
+        assertTrue(MapsGuide.google(MapsGuide.steps(info(start, cstep(7, 100, "แล้ว เลี้ยวซ้าย"))))!!.id != g.id) // another road
         // a roundabout (33) or unknown current maneuver: nothing to draw
         assertEquals(null, MapsGuide.google(MapsGuide.steps(info(start, cstep(33, 100, "แล้ว เมื่อถึงวงเวียน")))))
         assertEquals(null, MapsGuide.google(MapsGuide.steps(info(start))))

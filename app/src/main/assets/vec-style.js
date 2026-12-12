@@ -55,7 +55,7 @@ function vecStyle(dark) {
 var VEC_JV = {night: {bg:'#10171e', water:'#0b1320', road:'#3d4a59'}, day: {bg:'#e8ecef', water:'#a9cdf0', road:'#2b323a'}};
 function vecJunctionStyle(dark) {
   var P = protomapsL, c = VEC_JV[dark ? 'night' : 'day'];
-  function w(at18) { return function (z) { return at18 * Math.pow(2, z - 18); }; } // px at z18 (0.58 m/px in Thailand), doubling per level
+  function w(at18) { return function (z) { return Math.max(4, at18 * Math.pow(2, z - 18)); }; } // px at z18 (0.58 m/px in Thailand), doubling per level; 4 px floor: a soi stays visible at z16
   function road(ks, at18) { return {dataLayer: 'roads', filter: function (z, f) { return ks.indexOf(f.props.kind) >= 0; }, symbolizer: new P.LineSymbolizer({color: c.road, width: w(at18)})}; }
   return {bg: c.bg, label: [], paint: [
     {dataLayer: 'earth', symbolizer: new P.PolygonSymbolizer({fill: c.bg})},

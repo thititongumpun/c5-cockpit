@@ -120,7 +120,7 @@ class MapsGuide : BroadcastReceiver() {
             val c = steps[i]
             val kind = maneuverKind(c.man) ?: return null
             val next = steps.getOrNull(i + 1)
-            return RouteLine.Google(kind, c.m, c.road, LauncherTap.thenKind(thenText(steps)), next?.m, lanesJs(steps), "${c.man}:${c.m}:${c.road}")
+            return RouteLine.Google(kind, c.m, c.road, LauncherTap.thenKind(thenText(steps)), next?.m, lanesJs(steps), "${c.man}:${c.road}") // no metres in the id: the current step's count down (car log 2026-12-12: a new key every second rebuilt the picture 496 times in 12 junctions)
         }
 
         /** Lane shape ids = how far the lane turns, not which way (car 2026-11-30: shape 5 on a "เลี้ยวซ้าย" lane 0 in the morning,

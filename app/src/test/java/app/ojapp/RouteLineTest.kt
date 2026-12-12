@@ -1031,10 +1031,36 @@ class RouteLineTest {
     private val lanes4 = """{"d":["STRAIGHT","STRAIGHT","STRAIGHT","U_TURN_RIGHT"],"f":[0,1,2]}""" // fixture 1: first three continue, the last one U-turns
     private val lanes3 = """{"d":["STRAIGHT","STRAIGHT","RIGHT"],"f":[2]}""" // fixture 2: only the right lane takes the exit
     private fun g(kind: String, lanes: String? = null, stepM: Long? = 1000, road: String? = "ถนน", then: String? = null, thenM: Long? = null) =
-        RouteLine.Google(kind, stepM, road, then, thenM, lanes, "$kind:$stepM:$road")
+        RouteLine.Google(kind, stepM, road, then, thenM, lanes, "$kind:$road")
     private fun route(vararg st: RouteLine.Step, lanes: List<RouteLine.Lanes> = emptyList()) = RouteLine.Route(r.lat, r.lon, emptyList(), st.toList(), lanes)
     private fun jv(rt: RouteLine.Route, along: Double, maps: Int?, g: RouteLine.Google?, hd: Double? = 5.0, road: String? = "ถนน", id: Int = 1) =
         RouteLine.junction(rt, id, "trip", along, maps, g, hd, road)
+
+    // car log 2026-12-12 16:06 (photo IMG_1639): Google's step metres are along its full line, ours is simplified and shorter, so 4.4 km in the
+    // step sat ~10 m past the corner and the picture was turned ~30°. The junction is the line's own corner next to the step.
+    @Test fun junction_stepPastTheCorner_usesTheLinesCorner() {
+        val o = org.json.JSONObject(jv(route(RouteLine.Step("TURN_RIGHT", 1010.0)), 700.0, 310, g("right", lanes3))!!.js)
+        assertEquals(0.0, o.getDouble("b"), 1.0)                                  // travel up = the approach (north), not half way into the turn
+        assertEquals(13.8 + 999 * dLat, o.getJSONArray("c").getDouble(0), 2e-5)   // the corner itself
+        val a = o.getJSONArray("a"); assertEquals(100.5, a.getJSONArray(a.length() - 1).getDouble(1), 1e-6) // the approach has no piece of the way out
+        // no corner near the step (bear / straight on): the step's own place, as before
+        val s = org.json.JSONObject(jv(route(RouteLine.Step("STRAIGHT", 700.0)), 400.0, 300, g("straight", lanes3))!!.js)
+        assertEquals(13.8 + 700 * dLat, s.getJSONArray("c").getDouble(0), 2e-5)
+        // two corners 20 m apart (right, then left), both steps 10 m late: each takes its own corner, by the side it turns to
+        val z = RouteLine.parse("""{"pts":[[13.8,100.5],[13.809,100.5],[13.809,100.500185],[13.818,100.500185]],"len":2010,"sec":300}""")!!
+        val zr = RouteLine.Route(z.lat, z.lon, emptyList(), listOf(RouteLine.Step("TURN_RIGHT", z.cum[1] + 10), RouteLine.Step("TURN_LEFT", z.cum[2] + 10)))
+        val p = org.json.JSONObject(jv(zr, z.cum[1] - 300, 310, g("right", lanes3, then = "left", thenM = 20))!!.js)
+        assertEquals(100.5, p.getJSONArray("c").getDouble(1), 1e-6); assertEquals(0.0, p.getDouble("b"), 1.0)
+        assertEquals(100.500185, p.getJSONObject("n").getJSONArray("c").getDouble(1), 1e-6)
+    }
+
+    // car log 2026-12-12: Maps' metres for the current step count down every second; the junction (key and payload) must stay the same one,
+    // or the page rebuilds the picture each second (496 `jv on` rows for 12 junctions)
+    @Test fun junction_sameWhileTheStepCountsDown() {
+        val rt = route(RouteLine.Step("TURN_RIGHT", 999.0), lanes = listOf(RouteLine.Lanes(990.0, listOf("STRAIGHT", "RIGHT"), setOf(1))))
+        fun at(m: Int) = jv(rt, 999.0 - m, m, MapsGuide.google(listOf(MapsGuide.Companion.Step(m.toLong(), null, man = 8, road = "ถนน")))!!)!!
+        assertEquals(at(300).key, at(250).key); assertEquals(at(300).js, at(250).js)
+    }
 
     @Test fun junction_fixture1_throughWithARestrictedLane() {
         val rt = route(RouteLine.Step("STRAIGHT", 700.0))
@@ -1056,8 +1082,8 @@ class RouteLineTest {
         // lanes alone are not a junction: no TomTom step at that place = no picture (and the existing lane row is untouched)
         assertNull(jv(route(), 200.0, 500, g("straight", lanes4, 900)))
         assertNull(jv(route(RouteLine.Step("TURN_LEFT", 700.0)), 200.0, 500, g("straight", lanes4, 900)))
-        // a step with no lanes anywhere still draws the exit, without bands
-        assertTrue(org.json.JSONObject(jv(rt, 200.0, 500, g("straight", null, 900))!!.js).isNull("l"))
+        // a step with no lanes anywhere is a plain turn: no picture (owner 2026-12-12)
+        assertNull(jv(rt, 200.0, 500, g("straight", null, 900)))
     }
 
     @Test fun junction_fixture2_rightExitWithOnlyTheRightLane() {
@@ -1110,7 +1136,7 @@ class RouteLineTest {
             val d = o.getJSONArray("o"); assertTrue(d.getJSONArray(d.length() - 1).getDouble(1) < n.getJSONArray("c").getDouble(1) + 1e-9)
         }
         // a second turn 200 m later is not a pair
-        assertTrue(org.json.JSONObject(jv(route(RouteLine.Step("TURN_RIGHT", 999.0), RouteLine.Step("TURN_LEFT", 1200.0)), 499.0, 500, g("right", then = "left", thenM = 200))!!.js).isNull("n"))
+        assertTrue(org.json.JSONObject(jv(route(RouteLine.Step("TURN_RIGHT", 999.0), RouteLine.Step("TURN_LEFT", 1200.0)), 499.0, 500, g("right", lanes3, then = "left", thenM = 200))!!.js).isNull("n"))
     }
 
     @Test fun clip_keepsEveryVertexAndStaysInsideTheLine() {

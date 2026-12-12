@@ -155,6 +155,7 @@ object RouteLine {
     const val JV_DEPART_M = 160.0       // …and after it
     const val JV_PAIR_M = 160.0         // a second turn this close after the first may share the picture
     const val JV_HEADING_DEG = 60.0     // the car must drive along the line at the junction
+    const val JV_CORNER_M = 25.0        // a step this far past the line's corner still means that corner
 
     /** What Maps' navinfo says about its current step (NavState.google): [kind] = map.html arrow kind (MapsGuide.maneuverKind, proven codes only),
      *  [stepM] = that step's own length (Maps' distance from the previous maneuver), [road] = its outgoing road, [then] / [thenM] = the next
@@ -180,6 +181,19 @@ object RouteLine {
         return out
     }
 
+    /** Metres along the line of the corner a left / right step means: the nearest vertex turning >= 30° to that side, from [JV_CORNER_M]
+     *  before [at] to 8 m after; else [at] (also for bear / straight on, which have no corner). Google's step metres run along its full line;
+     *  ours is simplified and shorter, so far into a trip a step lands past its corner (car log 2026-12-12 16:06, 4.4 km in: the approach
+     *  bearing took in part of the way out and the picture was turned ~30°).
+     *  shortcut: covers a step up to 25 m late; live lines of 20+ km were up to 78 m late. Upgrade = the Worker places steps on the line it returns. */
+    fun cornerAt(r: Route, at: Double, kind: String?): Double {
+        val side = when (kind) { "right" -> 1; "left" -> -1; else -> return at }
+        return (1 until r.size - 1).filter { r.cum[it] >= at - JV_CORNER_M && r.cum[it] <= at + 8 }.filter {
+            val turn = ((bearingDeg(r.lat[it], r.lon[it], r.lat[it + 1], r.lon[it + 1]) - bearingDeg(r.lat[it - 1], r.lon[it - 1], r.lat[it], r.lon[it]) + 540) % 360) - 180
+            turn * side >= 30
+        }.minByOrNull { abs(r.cum[it] - at) }?.let { r.cum[it] } ?: at
+    }
+
     /**
      * The junction to draw, or null. Maps' current maneuver [g] (a proven code) must match exactly one TomTom step of the same kind within
      * max(40 m, 20 %) of Maps' own distance [mapsTurnM] (<= [JV_MAX_M]) along the line: two candidates = parallel roads / adjacent exits =
@@ -198,22 +212,24 @@ object RouteLine {
         if (s.at < 10.0 || s.at > r.len - 10.0) return null
         val nx = r.steps.getOrNull(i + 1)?.takeIf { stepKind(it.m) != null && it.at - s.at in 15.0..JV_PAIR_M }
         val second = nx?.takeIf { g.then != null && stepKind(it.m) == g.then && g.thenM != null && abs((it.at - s.at) - g.thenM) <= max(30.0, 0.25 * g.thenM) }
-        val a = clip(r, s.at - JV_APPROACH_M, s.at)
-        val o = clip(r, s.at, if (second != null) second.at + 80.0 else s.at + minOf(JV_DEPART_M, (nx?.let { it.at - s.at } ?: JV_DEPART_M)))
-        val pre = clip(r, s.at - 30.0, s.at)
+        val at = cornerAt(r, s.at, g.kind); val at2 = second?.let { cornerAt(r, it.at, stepKind(it.m)) }
+        val a = clip(r, at - JV_APPROACH_M, at)
+        val o = clip(r, at, if (at2 != null) at2 + 80.0 else minOf(at + JV_DEPART_M, nx?.at ?: Double.MAX_VALUE))
+        val pre = clip(r, at - 30.0, at)
         if (a.size < 2 || o.size < 2 || pre.size < 2) return null
         val c = a.last()
         val brg = bearingDeg(pre.first()[0], pre.first()[1], c[0], c[1])
         val lanes = g.lanesJs ?: r.lanes.filter { it.at >= s.at - 300 && it.at <= s.at + 30 }.minByOrNull { abs(it.at - s.at) }
             ?.let { "{\"d\":[${it.dirs.joinToString(",") { d -> "\"$d\"" }}],\"f\":[${it.follow.sorted().joinToString(",")}]}" }
+        if (lanes == null) return null // owner 2026-12-12: no picture for a plain turn, only where there are lanes to choose
         val road = g.road?.takeIf { roadText != null && it.trim() == roadText.trim() }
         fun pt(p: DoubleArray) = "[%.6f,%.6f]".format(Locale.US, p[0], p[1])
         fun line(l: List<DoubleArray>) = l.joinToString(",", "[", "]", transform = ::pt)
         val key = "${tripKey ?: "-"}|$routeId|$i|${g.id}"
-        val n2 = second?.let { "{\"m\":\"${stepKind(it.m)}\",\"c\":${pt(pointAlong(r, it.at))},\"s\":${(it.at - s.at).toInt()}}" } ?: "null"
+        val n2 = second?.let { "{\"m\":\"${stepKind(it.m)}\",\"c\":${pt(pointAlong(r, at2!!))},\"s\":${(it.at - s.at).toInt()}}" } ?: "null"
         val js = "{\"k\":${JSONObject.quote(key)},\"m\":\"${g.kind}\",\"b\":${"%.1f".format(Locale.US, brg)},\"c\":${pt(c)},\"a\":${line(a)},\"o\":${line(o)}," +
             "\"l\":${lanes ?: "null"},\"r\":${road?.let(JSONObject::quote) ?: "null"},\"n\":$n2}"
-        return Junction(key, s.at, js)
+        return Junction(key, at, js)
     }
 
     /** Page gate: a junction shows when Maps' dead-reckoned distance [est] is within 0 < est <= 500 m. Once up it stays to 520 m so one jump

@@ -108,13 +108,13 @@
   #search.found{border-color:#33d17a} #search.found i{background:#33d17a}
   #search.fail{border-color:#FFC94A} #search.fail i{display:none}
   @keyframes pulse{from{opacity:.45}to{opacity:1}}
-  /* plan 107: junction picture (offline vector map only). The real map keeps drawing underneath; everything outside #jv-frame is dimmed. */
+  /* plan 107: junction picture (offline vector map only). No frame (owner 2026-12-12: the small box did not help, show it wide): the whole map
+     turns into the plain junction map, the bar floats where the frame's top was. */
   #jv{display:none;position:absolute;left:0;top:0;width:100%;height:100%;z-index:3;pointer-events:none}
   body.jv #jv{display:block}
   body.jv #turn,body.jv #band,body.jv #limit,body.jv #ev-badge,body.jv #search,body.jv #fguide,body.jv #rtag,body.jv #ev-near{display:none!important}
   body.jv #car{z-index:4}
-  #jv-frame{position:absolute;box-sizing:border-box;border-radius:18px;box-shadow:0 0 0 2000px rgba(8,14,18,.93),inset 0 0 0 2px #526773}
-  .light #jv-frame{box-shadow:0 0 0 2000px rgba(238,242,246,.95),inset 0 0 0 2px #7a8b99}
+  #jv-frame{display:none}
   /* Google mode: the Maps Static image (north-up, 640 CSS px at the junction's zoom) turned with the frame and cut to it */
   #jv-g{display:none;position:absolute;left:0;top:0;width:100%;height:100%}
   #jv-img{position:absolute;width:640px;height:640px}
@@ -128,8 +128,8 @@
   #jv-svg .jv-dash{stroke:#fff;stroke-width:2.5;stroke-dasharray:14 18;stroke-opacity:.9}
   #jv-svg .jv-use{stroke:#ffd84a;stroke-opacity:.7;stroke-linecap:butt;stroke-linejoin:round}
   #jv-svg .jv-lane{stroke:#7d8894;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round} #jv-svg .jv-lane.on{stroke:#fff}
-  #jv-bar{position:absolute;box-sizing:border-box;padding:6px 16px 4px;border-radius:18px 18px 0 0;background:rgba(23,45,57,.93);color:#fff;font:700 24px/1.15 system-ui,"Noto Sans Thai",sans-serif;overflow:hidden;white-space:nowrap}
-  .light #jv-bar{background:rgba(255,255,255,.95);color:#101c24}
+  #jv-bar{position:absolute;box-sizing:border-box;padding:6px 16px 4px;border-radius:18px;background:rgb(23,45,57);color:#fff;font:700 24px/1.15 system-ui,"Noto Sans Thai",sans-serif;overflow:hidden;white-space:nowrap}
+  .light #jv-bar{background:#fff;color:#101c24}
   #jv-bar b{font-size:34px;margin-right:12px}
   #jv-bar i{display:block;font:400 19px/1.2 system-ui,"Noto Sans Thai",sans-serif;opacity:.85;overflow:hidden;text-overflow:ellipsis}
 </style></head><body>
@@ -230,7 +230,7 @@ function covered(x, y) {
 }
 var blankAt = 0;
 setInterval(function () {
-  if (!cur) return;
+  if (!cur || jv) return; // in the junction picture the car icon is hidden until it is inside the frame: its place says nothing about tiles
   var c = document.getElementById('car').getBoundingClientRect(), x = c.left + c.width / 2, y = c.top + c.height / 2;
   var ok = covered(x, y) && covered(x, y - 200), now = performance.now();
   if (!ok && !blankAt) { blankAt = now; olog('blank start z=' + map.getZoom()); }
@@ -468,7 +468,7 @@ function drawView(s) {
 // l lanes {d,f}|null, r road|null, n second turn {m,c,s}|null} or null. Only on the offline vector map (the online OSM raster keeps the ordinary view).
 // Frame = fixed per junction: junction at (JV_A), travel up, so the car (drawn only when inside the frame) arrives from below. Lane bands are
 // schematic: lane indices are known, surveyed lane edges are not.
-var jv = null, jvBad = {}, jvBg = 'tiles', jvNoG = {}, jvFramed = false, jvTimer = 0, jvA = {x: 0, y: 0}, jvF = {x: 0, y: 0, w: 528, h: 295};
+var jv = null, jvBad = {}, jvBg = 'tiles', jvNoG = {}, jvFramed = false, jvTimer = 0, jvA = {x: 0, y: 0}, jvF = {x: 0, y: 0, w: 528, h: 295}, jvV = {x0: 0, x1: 0, y0: 0, y1: 0};
 document.getElementById('jv-img').onerror = function () { jvGFail('fail'); }; // 404 from MapSpikeService = Worker / Google / cap failed
 var JV_KIND = {left:'เลี้ยวซ้าย', right:'เลี้ยวขวา', sleft:'เบี่ยงซ้าย', sright:'เบี่ยงขวา', straight:'ตรงต่อ'};
 // from MapSpikeService: 'tiles' (our map under the picture) or 'google' (Maps Static image; on failure this junction falls back to tiles)
@@ -498,6 +498,9 @@ function jvPlain(on) {
 function setJunction(o) {
   if (!o || !o.k || jvBad[o.k] || !(offline || jvBg === 'google' && !jvNoG[o.k])) { jvExit(); return; }
   var same = jv && jv.k === o.k;
+  // base zoom, chosen once when the picture opens (owner 2026-12-12: z18/19 was too close, "by the time you see it you are at the junction"):
+  // z17 shows ~180 m of the way in, z16 (from 50 km/h) ~360 m; lane arrows need one level closer
+  o.zb = same ? jv.zb : (curSpeedKmh >= 50 ? 16 : 17) + (o.l && o.l.d && o.l.d.length ? 1 : 0);
   jv = o; jvPrepare(o); jvPlain(true); jvRender();
   document.body.classList.add('jv');
   if (!same) {
@@ -526,30 +529,32 @@ function jvCover(again) {
   }
   var r = v.getBoundingClientRect();
   if (covered(r.left + jvA.x, r.top + jvA.y) && covered(r.left + jvA.x, r.top + jvA.y + 100)) return;
-  if (!again) { jvTimer = setTimeout(function () { jvCover(true); }, 1500); return; }
+  if (!again) { jvTimer = setTimeout(function () { jvCover(true); }, 6000); return; } // the car took up to 5.9 s for a tile after a zoom change (log 2026-12-12)
   jvBad[jv.k] = 1; olog('jv fallback ' + jv.k); jvExit();
 }
 function jvPrepare(o) {
   var w = v.clientWidth, full = document.body.classList.contains('full');
   jvF = {x: (w - 528) / 2, y: full ? 210 : 134, w: 528, h: 295};
   jvA = {x: w / 2, y: jvF.y + 116};
-  // one junction: z19, lanes still readable (3.3 m = 11 px). A pair: the closest zoom (19, then 18) that has the second turn in the
+  // what the driver can see of the picture: under the bar, down to the round window's lower edge (box) / the bottom strip (full)
+  jvV = full ? {x0: w / 2 - 450, x1: w / 2 + 450, y0: jvF.y + 68, y1: v.clientHeight - 60} : {x0: jvF.x, x1: jvF.x + jvF.w, y0: jvF.y + 68, y1: 560};
+  // one junction: the base zoom o.zb (setJunction). A pair: the closest zoom (base, then one out) that has the second turn in the
   // frame, the junction moved down (at most 90 px) when that turn is ahead of it; a pair that fits neither is drawn as one junction.
-  // No lane directions and no pair (nothing to read at z20, the arrow ran out of the frame after 22 px): z18, the junction moved down so the bend shows.
-  o.z = 19; o.n2 = null; o.g = o.c; o.gy = 0; // z19 (was 20, owner 2026-12-09: zoom out): lanes 11 px, more road around the junction
+  // No lane directions and no pair: the junction moved down so the bend shows.
+  o.z = o.zb; o.n2 = null; o.g = o.c; o.gy = 0;
   var rb = o.b * Math.PI / 180, place = function (z, down) {
     // the junction goes down px; the Google image stays centred on the frame's usual junction point (down px above the junction), so it keeps covering the frame
     var c = map.project(o.c, z), g = map.unproject(L.point(c.x + down * Math.sin(rb), c.y - down * Math.cos(rb)), z);
     o.z = z; jvA.y += down; o.g = [g.lat, g.lng]; o.gy = down;
   };
-  for (var z = 19; o.n && z >= 18 && !o.n2; z--) {
+  for (var z = o.zb; o.n && z >= o.zb - 1 && !o.n2; z--) {
     var p1 = map.project([o.c[0], o.c[1]], z), p2 = map.project([o.n.c[0], o.n.c[1]], z), ex = p2.x - p1.x, ey = p2.y - p1.y;
     var rx = ex * Math.cos(rb) + ey * Math.sin(rb), ry = -ex * Math.sin(rb) + ey * Math.cos(rb), down = Math.max(0, 68 + 60 - 116 - ry); // 60 px under the bar: the line goes on past the marker
     if (Math.abs(rx) > jvF.w / 2 - 60 || down > 110 || ry > jvF.h - 116 - 20) continue;
     o.n2 = o.n; place(z, down);
   }
   var turn1 = {left: 24, right: 24, sleft: 70, sright: 70}[o.m];
-  if (!o.n2 && turn1 !== undefined && !(o.l && o.l.d && o.l.d.length)) place(18, turn1);
+  if (!o.n2 && turn1 !== undefined && !(o.l && o.l.d && o.l.d.length)) place(o.zb, turn1);
   // the map centre (rotation centre) is where the car normally is, cy() px below the anchor's row: it must sit that far BEHIND the junction.
   // Web Mercator pixels at o.z (Leaflet's EPSG:3857 = the tiles and the Google image), so the junction lands exactly on jvA.
   var P = map.project([o.c[0], o.c[1]], o.z), d = cy() - jvA.y, back = (o.b + 180) * Math.PI / 180;
@@ -617,8 +622,8 @@ function jvRender() {
   var o = jv, pt = function (p) { return p[0].toFixed(1) + ' ' + p[1].toFixed(1); }, line = function (a) { return 'M' + a.map(pt).join('L'); };
   var A = jvDense(o.a.map(jvXY), 8), D = o.o.slice(1).map(jvXY), h = '';
   var L = o.l, n = L && L.d ? L.d.length : 0, k = 0, from = 0;
-  // lane width on the picture: 3.3 m at this zoom (lane counts are known, surveyed lane edges are not)
-  var mpp = 156543.03392 * Math.cos(o.c[0] * Math.PI / 180) / Math.pow(2, o.z), lw = 3.3 / mpp, rw = Math.max(10, Math.min(18, lw * .6));
+  // lane width on the picture: 3.3 m at this zoom, at least 12 px so the arrows stay readable zoomed out (lane counts are known, surveyed lane edges are not)
+  var mpp = 156543.03392 * Math.cos(o.c[0] * Math.PI / 180) / Math.pow(2, o.z), lw = Math.max(12, 3.3 / mpp), rw = Math.max(10, Math.min(18, lw * .6));
   if (n) { // the approach as a road of n lanes, leftmost first: dashed lines between lanes, each lane's arrow painted on it
     var F = L.f && L.f.length ? L.f : null, mid = F ? F.reduce(function (s, i) { return s + i; }, 0) / F.length : (n - 1) / 2;
     k = (mid + .5 - n / 2) * lw; // the guide line runs in the middle of the lanes to use
@@ -649,7 +654,7 @@ function jvRender() {
     path = jvOff(A, k, 0).slice(from).concat(jvOff(D2, k, dl).slice(1));
   }
   // stop the line just inside the frame, so its arrowhead is always in the picture (going straight it left through the top)
-  var x0 = jvF.x + 26, x1 = jvF.x + jvF.w - 26, y0 = jvF.y + 68 + 26, y1 = jvF.y + jvF.h, inF = function (p) { return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
+  var x0 = jvV.x0 + 26, x1 = jvV.x1 - 26, y0 = jvV.y0 + 26, y1 = jvV.y1, inF = function (p) { return p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1; };
   for (var ci = Math.max(1, A.length - from); ci < path.length; ci++) if (!inF(path[ci])) {
     var pa = path[ci - 1], pb = path[ci], lo = 0, hi = 1;
     for (var it = 0; it < 12; it++) { var md = (lo + hi) / 2; if (inF([pa[0] + (pb[0] - pa[0]) * md, pa[1] + (pb[1] - pa[1]) * md])) lo = md; else hi = md; }
@@ -666,7 +671,7 @@ function jvRender() {
   }
   var sv = document.getElementById('jv-svg'), W = v.clientWidth, H = v.clientHeight;
   var clip = function (top) { return 'inset(' + top + 'px ' + (W - jvF.x - jvF.w) + 'px ' + (H - jvF.y - jvF.h) + 'px ' + jvF.x + 'px round 18px)'; };
-  sv.style.clipPath = clip(jvF.y + 68); // the line stops at the frame edge and under the bar (it showed through the bar's text)
+  sv.style.clipPath = 'none'; // no frame: the bar is opaque and drawn above the line
   sv.innerHTML = h;
   var g = document.getElementById('jv-g'), im = document.getElementById('jv-img'), ga = document.getElementById('jv-gattr');
   if (jvGoogle()) { // centred on the junction at its zoom: image px = Mercator px, so the route above lines up after the same turn
@@ -691,7 +696,7 @@ function jvDraw(s) {
   if (d !== jvDistText) { jvDistText = d; var el = document.getElementById('jv-dist'); if (el) el.textContent = d; }
   // the car: only while inside the frame (it comes in from below); the normal car icon sits at the car point, which is not here
   var car = document.getElementById('car'), p = jvXY([s.lat, s.lon]);
-  var inside = p[0] > jvF.x + 20 && p[0] < jvF.x + jvF.w - 20 && p[1] > jvF.y + 70 && p[1] < jvF.y + jvF.h - 10;
+  var inside = p[0] > jvV.x0 + 20 && p[0] < jvV.x1 - 20 && p[1] > jvV.y0 && p[1] < jvV.y1;
   car.style.display = inside ? '' : 'none';
   if (inside) { car.style.left = p[0].toFixed(1) + 'px'; car.style.top = p[1].toFixed(1) + 'px'; car.style.transform = 'translate(-50%,-50%) rotate(' + (s.brg - jv.b).toFixed(1) + 'deg) scale(.5)'; }
 }
