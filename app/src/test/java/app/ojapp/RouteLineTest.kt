@@ -387,6 +387,11 @@ class RouteLineTest {
         assertEquals(listOf(mid, mid2), RouteLine.candidates(all + mid2, 13.8, 100.5, 9000))
         assertEquals(1, RouteLine.candidates(all + mid2, 13.8, 100.5, 9000, max = 1).size)
         assertTrue(RouteLine.candidates(all, 13.8, 100.5, 200).isEmpty())
+        // ตลาดตัวอย่าง 2026-12-12: 743 m straight, Maps 3400 m by road: no km-only fit, but a named hit stays; farther than the road never
+        val market = RouteLine.Place("ตลาดตัวอย่าง", 13.8000000, 100.5000000)
+        assertTrue(RouteLine.candidates(listOf(market), 13.8011220, 100.5067830, 3400).isEmpty())
+        assertEquals(listOf(market), RouteLine.namedFits(listOf(market), 13.8011220, 100.5067830, 3400))
+        assertTrue(RouteLine.namedFits(listOf(market), 13.8011220, 100.5067830, 500).isEmpty())
         assertTrue(RouteLine.learnedOk(2300.0, 2000)); assertFalse(RouteLine.learnedOk(2450.0, 2000))
         assertTrue(RouteLine.learnedOk(20_900.0, 20_000)); assertFalse(RouteLine.learnedOk(21_100.0, 20_000))
         assertFalse(RouteLine.learnedOk(2000.0, null))

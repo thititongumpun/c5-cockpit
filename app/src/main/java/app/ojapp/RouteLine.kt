@@ -349,6 +349,11 @@ object RouteLine {
             .filter { (_, d) -> d > 300 && d <= remainM * 1.02 + 100 && remainM <= d * 2.5 + 1500 }
             .sortedBy { (_, d) -> abs(remainM - 1.3 * d) }.take(max).map { it.first }
 
+    /** A well-named place (Google / name score) only has to be no farther in a straight line than Maps' road km: a detour (one-way soi,
+     *  U-turn on a divided road) can make the road far longer (car 2026-12-12: ตลาดตัวอย่าง 743 m away, Maps 3.4 km). The route length check still decides. */
+    fun namedFits(list: List<Place>, lat: Double, lon: Double, remainM: Int): List<Place> =
+        list.filter { EvStations.haversineKm(lat, lon, it.lat, it.lon) * 1000 <= remainM * 1.02 + 100 }
+
     /** A guessed destination must fit much tighter than a known one: within max(400 m, 5 %), and Maps must show a distance. */
     fun learnedOk(routeRemainM: Double, mapsRemainM: Int?) = mapsRemainM != null && lengthOk(routeRemainM, mapsRemainM, 400.0, 0.05)
 
@@ -545,7 +550,7 @@ object RouteLine {
         fun onGeocode(q: GeoReq, found: List<Place>, err: String?, ms: Long, now: Long, strong: Set<Place> = emptySet(), google: Set<Place> = emptySet()) {
             if (q.gen != geoGen || !geoWait) return
             geoWait = false
-            val plausible = candidates(found, q.lat, q.lon, q.remain, max = found.size).toSet()
+            val plausible = candidates(found, q.lat, q.lon, q.remain, max = found.size).toSet() + namedFits(found.filter { it in strong }, q.lat, q.lon, q.remain)
             val fit = found.filter { it in plausible }.take(3)
             log(linkedMapOf("what" to "geocode", "ok" to (err == null), "name" to q.name, "q" to q.q, "n" to found.size, "fit" to fit.size, "named" to fit.count { it in strong }, "err" to err, "ms" to ms))
             fromScreen += fit; fromGoogle += fit.filter { it in google }; named += fit.filter { it in strong }; queue.addAll(0, fit)
