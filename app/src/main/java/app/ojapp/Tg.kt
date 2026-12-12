@@ -11,12 +11,13 @@ object TgText {
 
     private fun f1(v: Double) = "%.1f".format(Locale.US, v)
 
-    /** `ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4%`; missing kWh, cost or battery readings are left out. */
-    fun trip(t: Trip): String {
+    /** `ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4% · 12V 13.1 V`; missing kWh, cost, battery or 12 V readings are left out; a low resting 12 V gets ⚠️. */
+    fun trip(t: Trip, v12: Double? = null): String {
         val parts = mutableListOf("ทริป ${f1(t.km)} กม.")
         t.kwh?.let { parts += "${f1(it)} kWh" }
         t.cost?.let { parts += "฿${Math.round(it)}" }
         if (t.soc0 != null && t.soc1 != null) parts += "แบต ${f1(t.soc0)}→${f1(t.soc1)}%"
+        v12?.let { parts += if (Telemetry.restLowV12(it)) "⚠️ 12V ต่ำ ${f1(it)} V ควรเช็คแบต" else "12V ${f1(it)} V" }
         return parts.joinToString(" · ")
     }
 
@@ -69,18 +70,27 @@ object Tg {
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private const val REST_MS = 3 * 60_000L // the head unit stays awake ~5 min after car off; by 3 min the DC-DC has stopped
 
-    /** A few minutes after car off: /status gets the resting 12 V, and a low one is pushed to Telegram. */
+    @Volatile private var pendingTrip: Trip? = null // car-off trip waiting for the resting 12 V
+
+    /** A few minutes after car off: /status gets the resting 12 V; the trip message goes out with it (⚠️ when low), or a lone alert when no trip waits. */
     private fun rest(c: Context) {
         postStatus(c)
         val v = Telemetry.v12
-        if (Telemetry.restLowV12(v) && Prefs.tgNotify(c)) notify(c, "batt", "⚠️ แบต 12V ต่ำ $v V (ดับรถแล้ว 3 นาที) ควรเช็คแบต")
+        val t = pendingTrip.also { pendingTrip = null }
+        if (t != null) notify(c, "trip", TgText.trip(t, v))
+        else if (Telemetry.restLowV12(v) && Prefs.tgNotify(c)) notify(c, "batt", "⚠️ แบต 12V ต่ำ $v V (ดับรถแล้ว 3 นาที) ควรเช็คแบต")
+    }
+
+    private fun sendPendingNow(c: Context) {
+        val t = pendingTrip.also { pendingTrip = null } ?: return
+        Thread { try { notify(c, "trip", TgText.trip(t)) } catch (_: Throwable) {} }.start()
     }
 
     /** Main thread, after every power change: car off sends the snapshot; READY sends last month's totals once. */
     fun onPower(c: Context, mode: Int) {
         if (mode == 1) Thread { try { postStatus(c) } catch (_: Throwable) {} }.start()
         if (mode == 1) main.postDelayed({ if (Telemetry.power != 2) Thread { try { rest(c) } catch (_: Throwable) {} }.start() }, REST_MS)
-        else if (mode == 2 && Prefs.tgNotify(c)) monthly(c)
+        else if (mode == 2) { sendPendingNow(c); if (Prefs.tgNotify(c)) monthly(c) } // started again before the rest check: trip without 12 V
     }
 
     private fun monthly(c: Context) {
@@ -94,6 +104,6 @@ object Tg {
     /** Main thread, from [TripRecorder.end] once a car-off trip is saved. */
     fun tripSaved(c: Context, t: Trip) {
         if (!Prefs.tgNotify(c)) return
-        Thread { try { notify(c, "trip", TgText.trip(t)) } catch (_: Throwable) {} }.start()
+        pendingTrip = t // sent by rest() ~3 min after car off with the resting 12 V
     }
 }

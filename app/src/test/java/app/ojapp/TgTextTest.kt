@@ -12,6 +12,8 @@ class TgTextTest {
 
     @Test fun tripTextHasEveryPart() {
         assertEquals("ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4%", TgText.trip(trip()))
+        assertEquals("ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4% · 12V 13.1 V", TgText.trip(trip(), 13.1))
+        assertEquals("ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4% · ⚠️ 12V ต่ำ 12.5 V ควรเช็คแบต", TgText.trip(trip(), 12.5))
     }
 
     @Test fun tripTextOmitsMissingParts() {
