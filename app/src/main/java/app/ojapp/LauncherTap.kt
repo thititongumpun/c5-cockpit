@@ -37,12 +37,47 @@ object LauncherTap {
     fun isConfirm(viewId: String?, text: String?): Boolean = viewId == "android:id/button1" || text?.trim() in CONFIRM_TEXTS
     /** #107 probe: Maps' next-step chip label ("แล้ว", "Then"). startsWith, not contains: "ถึงแล้ว" is arrival text. */
     fun isThenLabel(s: String?): Boolean = s?.trim()?.let { it.startsWith("แล้ว") || it.startsWith("Then", ignoreCase = true) } == true
-    /** Plan 083 probe: log Maps' route-options screen (directions screen with a destination, no navigation yet) on a change, >= 3 s apart, <= 15 per run. */
-    fun routesProbeDue(inMaps: Boolean, navigating: Boolean, hasDest: Boolean, shapeChanged: Boolean, lastAt: Long, now: Long, count: Int) =
-        inMaps && !navigating && hasDest && shapeChanged && count < 15 && (count == 0 || now - lastAt >= 3_000)
-    private val ROUTE_HINTS = listOf("฿", "บาท", "ค่าผ่านทาง", "toll", "นาที", "กม.")
-    /** Plan 083 probe: a node text that looks like a route card's time, distance or toll. */
-    fun isRouteHit(s: String?): Boolean = s?.lowercase()?.let { l -> ROUTE_HINTS.any { it in l } } == true
+    // ---- plan 116 F1: Maps' directions screen (before Start) read as one snapshot; pure, unit-tested on text fixtures ----
+
+    /** One accessibility node: id, text, content description, class (simple name), checked. */
+    class Node(val id: String?, val text: String?, val desc: String?, val cls: String?, val checked: Boolean = false)
+
+    val YOUR_LOCATION = setOf("ตำแหน่งของคุณ", "Your location") // Maps' own UI strings, not places
+    const val ORIGIN_PREFIX = "ตำแหน่งเริ่มต้น, "
+    const val DEST_PREFIX = "จุดหมาย, "
+
+    /** [km] / [min] / [walkMin] / [steps] / [via] / [avoidTolls] = what the screen shows for the selected route (null / empty = not on screen). */
+    class Directions(val origin: String?, val dest: String?, val loaded: Boolean, val km: Int?, val min: Int?, val walkMin: Int?,
+                     val via: List<String>, val steps: Int?, val avoidTolls: Boolean?) {
+        /** A reading of the trip Maps will start from here: origin = the car, a real destination, the route card loaded. Everything else is ignored, no word list. */
+        val isTrip get() = origin in YOUR_LOCATION && !dest.isNullOrBlank() && dest !in YOUR_LOCATION && loaded
+    }
+
+    private val KM = Regex("""^\((.+)\)$""")
+    private val DUR = Regex("""^(?:(\d+) ชม\. ?)?(\d+) นาที$""")
+    private val CARD = Regex("""เลือกเส้นทาง (?:(\d+) ชม\. ?)?(\d+) นาที(?: โดยใช้(?:ถนน)? ?(.+))?""")
+    private val WALK = Regex("""โหมดเดินเท้า: (\d+) นาที""")
+    private val STEPS = Regex("""ขั้นตอนที่ \d+ จาก (\d+)""")
+    private fun mins(h: String?, m: String) = (h?.toIntOrNull() ?: 0) * 60 + m.toInt()
+
+    fun parseDirections(nodes: List<Node>): Directions {
+        fun descs(prefix: String) = nodes.firstNotNullOfOrNull { it.desc?.takeIf { d -> d.startsWith(prefix) }?.removePrefix(prefix)?.trim()?.takeIf(String::isNotEmpty) }
+        val kmAt = nodes.indexOfFirst { it.text?.let { t -> KM.matchEntire(t.trim()) } != null }
+        val km = if (kmAt < 0) null else TurnText.distanceMeters(KM.matchEntire(nodes[kmAt].text!!.trim())!!.groupValues[1])
+        val card = nodes.firstNotNullOfOrNull { it.desc?.let { d -> CARD.find(d) } }
+        val min = card?.let { mins(it.groupValues[1].ifEmpty { null }, it.groupValues[2]) }
+            ?: nodes.take(maxOf(kmAt, 0)).lastOrNull { it.text?.trim()?.let { t -> DUR.matches(t) } == true }?.text?.trim()?.let { DUR.matchEntire(it)!!.let { m -> mins(m.groupValues[1].ifEmpty { null }, m.groupValues[2]) } }
+        return Directions(
+            origin = descs(ORIGIN_PREFIX), dest = descs(DEST_PREFIX),
+            loaded = km != null && nodes.any { it.desc == "เริ่ม" || it.desc == "Start" },
+            km = km, min = min,
+            walkMin = nodes.firstNotNullOfOrNull { it.desc?.let { d -> WALK.find(d)?.groupValues?.get(1)?.toInt() } },
+            via = card?.groupValues?.get(3)?.split(" และ ")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+            steps = nodes.firstNotNullOfOrNull { it.desc?.let { d -> STEPS.find(d)?.groupValues?.get(1)?.toInt() } },
+            avoidTolls = nodes.firstOrNull { it.desc == "เลี่ยงค่าผ่านทาง" && it.cls == "CompoundButton" }?.checked,
+        )
+    }
+
     /** #107: Maps' next-step description ("แล้ว เลี้ยวซ้าย เข้าสู่ …") -> map.html arrow kind; null = nothing to draw (arrival, unknown). */
     fun thenKind(desc: String?): String? {
         val d = desc?.takeIf { isThenLabel(it) }?.lowercase() ?: return null

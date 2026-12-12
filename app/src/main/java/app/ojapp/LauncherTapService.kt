@@ -22,69 +22,25 @@ class LauncherTapService : AccessibilityService() {
     // node searches block until Maps answers (seconds when it is busy): never on the main thread the gauge map runs on
     private val scan by lazy { Handler(android.os.HandlerThread("ojapp-dest-scan").apply { start() }.looper) }
 
-    /** One search call in Maps' window for "จุดหมาย, <name>" (directions screen); nothing is tapped. */
-    private fun scanDest() {
+    private var lastDir: String? = null
+
+    /** Plan 116 F1: Maps' directions screen (no navigation yet) read as one snapshot; nothing is tapped. Only a trip reading (origin = the car,
+     *  route loaded) goes on; one `nav what:"dir"` row (counts only, no text) per changed snapshot. */
+    private fun scanDirections() {
         if (NavState.current.active) return
         try {
             val root = rootInActiveWindow ?: return
             if (root.packageName?.toString() !in LauncherTap.MAPS) return
-            val name = root.findAccessibilityNodeInfosByText(RouteLine.DEST_PREFIX.trim())
-                ?.firstNotNullOfOrNull { RouteLine.screenDest(it.contentDescription?.toString()) } ?: return
-            main.post { RouteLine.onScreenName(this, name) }
+            val list = nodes(root).map { LauncherTap.Node(it.viewIdResourceName?.substringAfter(":id/"), it.text?.toString(), it.contentDescription?.toString(), it.className?.toString()?.substringAfterLast('.'), it.isChecked) }.toList()
+            val d = LauncherTap.parseDirections(list)
+            if (d.dest == null) return
+            val sig = "${d.isTrip}|${d.km}|${d.min}|${d.via.size}|${d.steps}|${d.avoidTolls}|${d.dest.hashCode()}"
+            if (sig != lastDir) {
+                lastDir = sig
+                navRow(linkedMapOf("what" to "dir", "trip" to d.isTrip, "loaded" to d.loaded, "km" to d.km, "min" to d.min, "walk" to d.walkMin, "via" to d.via.size, "steps" to d.steps, "tolls" to d.avoidTolls))
+            }
+            if (d.isTrip) main.post { RouteLine.onDirections(this, d) }
         } catch (_: Throwable) {}
-    }
-
-    private var lastRoutes: String? = null
-    private var routesAt = 0L
-    private var routesLogged = 0
-
-    /** Plan 083 probe, nothing tapped: on Maps' directions / route-options screen log every node (id|class|text|desc|bounds|clickable),
-     *  the nodes that look like a route card (time, km, toll) with their parent chain, and a full-screen JPEG. Change-only. */
-    private fun scanRoutes() {
-        try {
-            val root = rootInActiveWindow ?: return
-            val inMaps = root.packageName?.toString() in LauncherTap.MAPS
-            val all = if (inMaps) nodes(root).toList() else emptyList()
-            val hasDest = all.any { RouteLine.screenDest(it.contentDescription?.toString()) != null }
-            val r = android.graphics.Rect()
-            val rows = all.map { n ->
-                n.getBoundsInScreen(r)
-                listOf(n.viewIdResourceName?.substringAfter(":id/"), n.className?.toString()?.substringAfterLast('.'), n.text?.toString()?.take(120),
-                    n.contentDescription?.toString()?.take(120), "${r.left},${r.top},${r.right},${r.bottom}", n.isClickable).joinToString("|")
-            }
-            val shape = all.joinToString(";") { "${it.viewIdResourceName}|${it.text}|${it.contentDescription}" } // bounds left out: the sheet slides
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (!LauncherTap.routesProbeDue(inMaps, NavState.current.active, hasDest, shape != lastRoutes, routesAt, now, routesLogged)) return
-            lastRoutes = shape; routesAt = now; routesLogged++
-            val img = routesShot()
-            navRow(linkedMapOf("what" to "routes", "n" to rows.size, "nodes" to rows, "img" to img))
-            val hits = all.filter { LauncherTap.isRouteHit(it.text?.toString()) || LauncherTap.isRouteHit(it.contentDescription?.toString()) }.take(30).map { n ->
-                val path = generateSequence(n.parent) { it.parent }.take(6).joinToString("<") { "${it.viewIdResourceName?.substringAfter(":id/")}|${it.className?.toString()?.substringAfterLast('.')}" }
-                "${n.viewIdResourceName?.substringAfter(":id/")}|${n.text?.toString()?.take(120)}|${n.contentDescription?.toString()?.take(120)} < $path"
-            }
-            navRow(linkedMapOf("what" to "routes_hits", "n" to hits.size, "hits" to hits))
-        } catch (_: Throwable) {}
-    }
-
-    /** Full screen, 60 % size JPEG, into probe/img (uploaded with the logs). File name, or null when skipped. */
-    private fun routesShot(): String? {
-        if (Edition.PUBLIC || android.os.Build.VERSION.SDK_INT < 30) return null // public: no probe/ files
-        val name = "routes-${System.currentTimeMillis()}.jpg"
-        takeScreenshot(android.view.Display.DEFAULT_DISPLAY, java.util.concurrent.Executor { scan.post(it) }, object : TakeScreenshotCallback {
-            override fun onSuccess(s: ScreenshotResult) {
-                try {
-                    val hb = s.hardwareBuffer
-                    val full = android.graphics.Bitmap.wrapHardwareBuffer(hb, s.colorSpace)?.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                    hb.close()
-                    full ?: return
-                    val small = android.graphics.Bitmap.createScaledBitmap(full, full.width * 3 / 5, full.height * 3 / 5, true)
-                    val f = java.io.File(java.io.File(getExternalFilesDir(null), "probe/img").apply { mkdirs() }, name)
-                    f.outputStream().use { small.compress(android.graphics.Bitmap.CompressFormat.JPEG, 75, it) }
-                } catch (t: Throwable) { navRow(linkedMapOf("what" to "routes_shot", "err" to t.toString())) }
-            }
-            override fun onFailure(code: Int) { navRow(linkedMapOf("what" to "routes_shot", "err" to "code $code")) }
-        })
-        return name
     }
 
     @Volatile private var confirmScan = false // a look for Maps' leave-navigation dialog is already scheduled
@@ -227,7 +183,7 @@ class LauncherTapService : AccessibilityService() {
             // #25 path B: Maps' screen changed and no navigation runs yet: one look, 0.7 s later, for the destination field
             if (!destScan && e.packageName?.toString() in LauncherTap.MAPS && !NavState.current.active) {
                 destScan = true
-                scan.postDelayed({ scanDest(); scanRoutes(); destScan = false }, 1500) // at most one look per 1.5 s however many events Maps sends
+                scan.postDelayed({ scanDirections(); destScan = false }, 1500) // at most one look per 1.5 s however many events Maps sends
             }
             // #107 probe: during navigation, one look per 2 s for Maps' "แล้ว" chip (log only)
             if (!thenScan && e.packageName?.toString() in LauncherTap.MAPS && NavState.current.active) {

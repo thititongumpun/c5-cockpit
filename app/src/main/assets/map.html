@@ -270,12 +270,13 @@ function setLimit(kmh) {
   t.style.display = limitKmh === null ? 'none' : 'block';
   limitOver();
 }
-// 082, from MapSpikeService: 'shown' (TomTom line drawn, agrees with Maps) / 'mismatch' (hidden, disagrees) / 'none'
+// 082 / 116, from MapSpikeService: 'shown:google' / 'shown:maps' (Google's line or Maps' own, agrees with Maps) / 'shown:tomtom' (fallback line)  / 'mismatch' (hidden, disagrees) / 'none'
 function setRouteTag(kind) {
   var t = document.getElementById('rtag');
   t.className = kind === 'mismatch' ? 'mismatch' : '';
-  t.textContent = kind === 'shown' ? 'TomTom · ตรงกับ Maps' : kind === 'mismatch' ? 'TomTom ไม่ตรง Maps · ซ่อนเส้น' : '';
-  t.style.display = kind === 'shown' || kind === 'mismatch' ? 'block' : 'none';
+  var shown = kind.indexOf('shown') === 0;
+  t.textContent = kind === 'shown:google' || kind === 'shown:maps' ? 'Google · ตรงกับ Maps' : shown ? 'TomTom (สำรอง)' : kind === 'mismatch' ? 'ไม่ตรง Maps · ซ่อนเส้น' : '';
+  t.style.display = shown || kind === 'mismatch' ? 'block' : 'none';
 }
 // 074: full-screen next-step box shows only while there is a turn and something to show
 var hasTurn = false;

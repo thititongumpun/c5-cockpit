@@ -51,8 +51,8 @@ object Prefs {
     fun home(c: Context): String? = p(c).getString("home", null)
     fun setHome(c: Context, v: String) = p(c).edit().putString("home", v).apply()
     /** #25: destinations learned at arrival (name from the Maps notification + GPS fix), newest first */
-    fun places(c: Context): List<RouteLine.Place> = RouteLine.parsePlaces(p(c).getString("places", null))
-    fun setPlaces(c: Context, v: List<RouteLine.Place>) = p(c).edit().putString("places", RouteLine.encodePlaces(v)).apply()
+    fun places(c: Context): List<RouteLine.Pin> = RouteLine.parsePlaces(p(c).getString("places", null))
+    fun setPlaces(c: Context, v: List<RouteLine.Pin>) = p(c).edit().putString("places", RouteLine.encodePlaces(v)).apply()
     fun autoUpload(c: Context) = p(c).getBoolean("autoUpload", true)
     fun setAutoUpload(c: Context, on: Boolean) = p(c).edit().putBoolean("autoUpload", on).apply()
     /** #26 / plan 071: versionCode the owner postponed (อัปเดตทีหลัง); the notice stays hidden for 24 h or until a newer one */

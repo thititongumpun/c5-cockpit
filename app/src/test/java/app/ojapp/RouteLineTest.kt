@@ -312,24 +312,6 @@ class RouteLineTest {
         assertFalse(core.hasDest)
     }
 
-    @Test fun screenNameChange_dropsAGeocodedGuess() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("ที่ทำงาน (ร้านกาแฟ)", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 60_000)
-        c.onGeocode(geos[0], listOf(RouteLine.Place("ศาลากลางจังหวัดตัวอย่าง", 13.80904, 100.50925)), null, 200, 60_500)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 61_000)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8 + 10 * dLat, 100.5, 20.0, 0.0, nav(), 62_000)
-        assertTrue(c.js != "[]")
-        c.onScreenName("โลตัส ตัวอย่าง", 62_500)
-        c.onFix(13.8 + 20 * dLat, 100.5, 20.0, 0.0, nav(), 63_000)
-        assertEquals("screen", rows.last { it["what"] == "dest_changed" }["why"])
-        assertFalse(c.hasDest)
-        c.onFix(13.8 + 30 * dLat, 100.5, 20.0, 0.0, nav(), 64_000)
-        assertEquals(2, geos.size); assertEquals("โลตัส ตัวอย่าง", geos[1].name)
-    }
-
     @Test fun drawPos_snapsWithin25m_onlyWhileTheLineIsShown() {
         val lat = 13.8 + 50 * dLat
         assertEquals(100.5001, core.drawPos(13.8, 100.5001)[1], 0.0)
@@ -361,70 +343,509 @@ class RouteLineTest {
         assertNull(RouteLine.arrivalLabel(NavState.Snap()))
     }
 
-    @Test fun mergePlace_replacesSameLabelOrSameSpot_andRoundTrips() {
-        val home = RouteLine.Place("บ้าน (123 ซอย)", 13.75, 100.50)
-        val work = RouteLine.Place("ที่ทำงาน", 13.70, 100.60)
-        var l = RouteLine.mergePlace(listOf(home), work)
-        assertEquals(listOf(work, home), l)
-        l = RouteLine.mergePlace(l, RouteLine.Place("123 ซอย", 13.7501, 100.5001)) // ~15 m away: same place, new name
-        assertEquals(listOf("123 ซอย", "ที่ทำงาน"), l.map { it.label })
-        l = RouteLine.mergePlace(l, RouteLine.Place("ที่ทำงาน", 13.71, 100.61))    // same label, new point
-        assertEquals(2, l.size); assertEquals(13.71, l[0].lat, 0.0)
-        assertEquals(1, RouteLine.mergePlace(l, home, max = 1).size)
-        assertEquals(l, RouteLine.parsePlaces(RouteLine.encodePlaces(l)))
-        assertTrue(RouteLine.parsePlaces("not json").isEmpty()); assertTrue(RouteLine.parsePlaces(null).isEmpty())
+
+    // ---- plan 116: the destination is a pin checked against Maps, never a text matched by containment ----
+
+    private val geos = ArrayList<RouteLine.GeoReq>()
+    private val saved = ArrayList<RouteLine.Pin>()
+    private var book = listOf<RouteLine.Pin>()
+    private val mc = RouteLine.Core({ reqs += it }, { net }, { rows += it }, { book }, { saved += it }, { geos += it })
+    private fun pin(vararg names: String, m: Double = 1500.0, id: String? = null, src: String = "book", east: Double = 0.0) =
+        RouteLine.Pin(names.map(RouteLine::norm).toCollection(LinkedHashSet()), 13.8 + m * dLat, 100.5 + east / 108_100.0, id, src)
+    private fun hit(m: Double, id: String = "ChIJexample0123456", east: Double = 0.0, kind: String = "google") =
+        RouteLine.GeoHit("ร้านตัวอย่าง", 13.8 + m * dLat, 100.5 + east / 108_100.0, kind, 3, id, "12 ถนนตัวอย่าง")
+    /** Route [m] metres long (straight north from the car) with Google's text / step lengths / minutes. */
+    private fun rt(m: Double, desc: String = "", gsteps: List<Int> = emptyList(), sec: Int = 0, src: String = "google") =
+        RouteLine.parse("""{"pts":[[13.8,100.5],[${13.8 + m * dLat},100.5]],"src":"$src","desc":${org.json.JSONObject.quote(desc)},"gsteps":$gsteps,"sec":$sec}""")!!
+    private fun dirs(dest: String, via: List<String> = emptyList(), loaded: Boolean = true, origin: String = "ตำแหน่งของคุณ", tolls: Boolean? = null) =
+        LauncherTap.Directions(origin, dest, loaded, 1700, 6, 15, via, null, tolls)
+    private fun sub(km: String, min: Int = 5) = "$min นาที · $km · จะมาถึง 17:01 น."
+    private fun first(key: String? = null, km: String = "1.7 กม.", t: Long = 1000, nav: RouteLine.NavInfo? = null, min: Int = 5) {
+        key?.let { mc.onDirections(dirs(it), 0) }
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub(km, min)), t, null, nav)
+    }
+    private fun geoAnswer(vararg hits: RouteLine.GeoHit, gerr: String? = null, gused: Int = 0, t: Long = 1500) = mc.onGeocode(geos.last(), hits.toList(), null, 100, t, gerr, gused)
+    private fun answer(i: Int, route: RouteLine.Route) = mc.onResult(reqs[i], route, null, 50)
+    private fun end(): String? = rows.lastOrNull { it["what"] == "end" }?.get("why") as String?
+    private fun pinRows() = rows.filter { it["what"] == "pin" }
+
+    @Test fun reading_aloneMakesNoRequest_andNothingIsSpentBeforeGuidance() {
+        mc.onDirections(dirs("ร้านตัวอย่าง"), 0)
+        assertTrue(reqs.isEmpty() && geos.isEmpty())
+        mc.onFix(13.8, 100.5, 0.0, 0.0, idle, 500) // Maps open, not guiding
+        assertTrue(reqs.isEmpty() && geos.isEmpty())
     }
 
-    @Test fun candidates_fitTheRemainingKm_bestFirst() {
-        val near = RouteLine.Place("near", 13.8 + 1500 * dLat, 100.5)   // 1.5 km
-        val mid = RouteLine.Place("mid", 13.8 + 7000 * dLat, 100.5)     // 7 km
-        val far = RouteLine.Place("far", 13.8 + 30000 * dLat, 100.5)    // 30 km
-        val here = RouteLine.Place("here", 13.8 + 100 * dLat, 100.5)    // 100 m: where the car is
-        val all = listOf(far, here, near, mid)
-        assertEquals(listOf(mid), RouteLine.candidates(all, 13.8, 100.5, 9000))          // near: 9 km of road for 1.5 km is no fit; far: too far
-        assertEquals(listOf(near), RouteLine.candidates(all, 13.8, 100.5, 2000))
-        val mid2 = RouteLine.Place("mid2", 13.8 + 5000 * dLat, 100.5)   // 5 km: fits 9 km too, but 7 km x 1.3 is closer
-        assertEquals(listOf(mid, mid2), RouteLine.candidates(all + mid2, 13.8, 100.5, 9000))
-        assertEquals(1, RouteLine.candidates(all + mid2, 13.8, 100.5, 9000, max = 1).size)
-        assertTrue(RouteLine.candidates(all, 13.8, 100.5, 200).isEmpty())
-        // ตลาดตัวอย่าง 2026-12-12: 743 m straight, Maps 3400 m by road: no km-only fit, but a named hit stays; farther than the road never
-        val market = RouteLine.Place("ตลาดตัวอย่าง", 13.8000000, 100.5000000)
-        assertTrue(RouteLine.candidates(listOf(market), 13.8011220, 100.5067830, 3400).isEmpty())
-        assertEquals(listOf(market), RouteLine.namedFits(listOf(market), 13.8011220, 100.5067830, 3400))
-        assertTrue(RouteLine.namedFits(listOf(market), 13.8011220, 100.5067830, 500).isEmpty())
-        assertTrue(RouteLine.learnedOk(2300.0, 2000)); assertFalse(RouteLine.learnedOk(2450.0, 2000))
-        assertTrue(RouteLine.learnedOk(20_900.0, 20_000)); assertFalse(RouteLine.learnedOk(21_100.0, 20_000))
-        assertFalse(RouteLine.learnedOk(2000.0, null))
+    @Test fun key_labelWithAddress_isSplitByStructure() {
+        assertEquals(listOf("ป้ายตัวอย่าง (12 ถนนตัวอย่าง)", "ป้ายตัวอย่าง", "12 ถนนตัวอย่าง"), RouteLine.parts("ป้ายตัวอย่าง (12 ถนนตัวอย่าง)"))
+        assertEquals(listOf("ร้านตัวอย่าง (สาขา 2)", "ร้านตัวอย่าง", "สาขา 2"), RouteLine.parts("ร้านตัวอย่าง (สาขา 2)"))
+        assertEquals(listOf("ตลาดตัวอย่าง"), RouteLine.parts("ตลาดตัวอย่าง"))
+        assertEquals(listOf("()"), RouteLine.parts("()"))
     }
 
-    @Test fun mapsTrip_learnsAtArrival_thenDrawsTheVerifiedGuessNextTime() {
-        val saved = ArrayList<RouteLine.Place>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, { saved += it })
-        // trip 1, started inside Maps: nothing known, no fetch; the arrival frame names the place
-        c.onFix(13.8, 100.5, 40.0, 0.0, nav(), 1000)
-        assertTrue(reqs.isEmpty())
-        c.onFix(13.80904, 100.5092, 20.0, 90.0, arr("ร้านกาแฟ  / 12 ถนน"), 600_000)
-        c.onFix(13.80904, 100.50925, 5.0, 90.0, arr("ร้านกาแฟ  / 12 ถนน", sub = "1 นาที · 20 ม. · จะมาถึง 09:19 น."), 610_000)
-        c.onFix(13.80904, 100.50925, 0.0, 90.0, idle, 615_000)
-        assertEquals(listOf(RouteLine.Place("ร้านกาแฟ  / 12 ถนน", 13.80904, 100.50925)), saved)
-        c.onFix(13.80904, 100.50925, 0.0, 90.0, idle, 616_000)
-        assertEquals(1, saved.size)
+    @Test fun mapsTrip_shortLabel_neverMatchesByContainment() { // car log 2026-12-12 case 1
+        book = listOf(pin("ร้านบ้านตัวอย่าง สาขา 2", m = 9500.0))
+        first("บ้าน")
+        assertTrue(reqs.isEmpty())              // no route request to that pin
+        assertEquals(1, geos.size); assertEquals("บ้าน", geos[0].q)
+    }
 
-        // trip 2 from the old start: 2.0 km in Maps fits the saved place 1.4 km away; the TomTom line is 2.0 km -> shown
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3_600_000)
-        assertEquals(1, reqs.size); assertEquals("start", reqs[0].why); assertEquals(13.80904, reqs[0].toLat, 0.0)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8 + 10 * dLat, 100.5, 20.0, 0.0, nav(), 3_601_000)
-        assertTrue(c.js != "[]")
-        assertEquals(true, rows.last { it["what"] == "learned" }["ok"])
+    @Test fun mapsTrip_unverifiedPinUnderTheCar_isNotArrival() { // car log 2026-12-12 case 2
+        book = listOf(pin("ตลาดตัวอย่าง", "ซอย หมู่บ้านตัวอย่าง", m = 0.0))
+        first("บ้าน")
+        assertTrue(rows.none { it["why"] == "arrived" }); assertFalse(mc.hasDest); assertTrue(reqs.isEmpty())
+        assertEquals(1, geos.size)
+    }
+
+    @Test fun mapsTrip_bookHitThatFails_fallsThroughToGoogle() {
+        book = listOf(pin("ร้านตัวอย่าง"))
+        first("ร้านตัวอย่าง")
+        assertEquals(1, reqs.size); assertEquals(0, reqs[0].cand); assertTrue(geos.isEmpty()) // the book pin is checked first
+        answer(0, rt(9000.0))
+        assertEquals(1, geos.size)             // not name_not_found: Google is asked
+        assertNull(end())
+    }
+
+    @Test fun bookPin_isOnlyASpeedUp() {
+        book = listOf(pin("ร้านตัวอย่าง", m = 900.0))
+        first("ร้านตัวอย่าง")
+        answer(0, rt(9000.0)); geoAnswer(hit(1500.0, id = "ChIJgoogle01234567"))
+        answer(1, rt(1700.0))
+        assertTrue(mc.hasDest)
+        assertEquals("google", rows.last { it["what"] == "dest" }["why"])
+    }
+
+    @Test fun bookHit_whenItAgrees_isUsedWithNoGoogleCall() {
+        book = listOf(pin("ร้านตัวอย่าง", id = "ChIJbook0123456789"))
+        first("ร้านตัวอย่าง")
+        assertEquals("ChIJbook0123456789", reqs[0].toId)
+        answer(0, rt(1700.0))
+        assertTrue(mc.hasDest); assertTrue(geos.isEmpty())
+    }
+
+    @Test fun noName_noGuess() {
+        book = listOf(pin("ร้านตัวอย่าง"))
+        first(null)
+        assertTrue(reqs.isEmpty() && geos.isEmpty()); assertEquals("no_name", end())
+        first(null, t = 2000) // asked again on the next fix: still nothing, the row is logged once
+        assertEquals(1, rows.count { it["what"] == "end" })
+    }
+
+    @Test fun reading_notATrip_doesNotReplaceTheKey() {
+        mc.onDirections(dirs("ร้านตัวอย่าง"), 0)
+        mc.onDirections(dirs("บ้าน", loaded = false), 100)                  // loading state
+        mc.onDirections(dirs("ตำแหน่งของคุณ"), 200)                          // Maps' own text
+        mc.onDirections(dirs("ตลาดตัวอย่าง", origin = "บ้าน (12 ซอยตัวอย่าง 3)"), 300) // a route between two other places
+        first()
+        assertEquals("ร้านตัวอย่าง", geos[0].q)
+    }
+
+    @Test fun navinfoText_beatsAStaleScreenName_andAChangeIsANewDestination() {
+        mc.onDirections(dirs("ที่อื่นตัวอย่าง"), 0)
+        first(nav = RouteLine.NavInfo("ร้านตัวอย่าง", null), t = 300_000)
+        assertEquals("ร้านตัวอย่าง", geos[0].q); assertEquals("navinfo", rows.last { it["what"] == "key" }["from"])
+        geoAnswer(hit(1500.0), t = 300_500); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.7 กม.")), 301_000, null, RouteLine.NavInfo("ร้านตัวอย่าง", null))
+        assertTrue(mc.hasDest)
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.7 กม.")), 302_000, null, RouteLine.NavInfo("โลตัสตัวอย่าง", null))
+        assertEquals("navinfo", rows.last { it["what"] == "dest_changed" }["why"]); assertFalse(mc.hasDest)
+    }
+
+    @Test fun screenReadingThatDisagreesWithTheResolvedKey_isANewDestination() {
+        first("ที่ทำงาน (ร้านกาแฟ)")
+        geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        assertTrue(mc.hasDest)
+        mc.onDirections(dirs("โลตัสตัวอย่าง"), 62_500)
+        mc.onFix(13.8 + 20 * dLat, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 63_000)
+        assertEquals("screen", rows.last { it["what"] == "dest_changed" }["why"]); assertFalse(mc.hasDest)
+        mc.onFix(13.8 + 30 * dLat, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 64_000)
+        assertEquals(2, geos.size); assertEquals("โลตัสตัวอย่าง", geos[1].q)
+    }
+
+    @Test fun coordsInText_areThePin() {
+        first("13.80900, 100.50000")
+        assertTrue(geos.isEmpty())
+        assertEquals(1, reqs.size); assertEquals(13.809, reqs[0].toLat, 1e-9)
+        answer(0, rt(1700.0, src = "tomtom")) // a coordinate pin may use a TomTom line
+        assertTrue(mc.hasDest)
+        assertTrue(rows.none { it.values.any { v -> v is String && v.contains("13.809") } }) // no raw coordinates in the log
+    }
+
+    @Test fun plusCodeAndCoord_parsing() {
+        val (la, lo) = RouteLine.coordIn("7P52RG22+22")!!
+        assertEquals(13.8, la, 1e-3); assertEquals(100.5, lo, 1e-3)
+        assertEquals(13.8 to 100.5, RouteLine.coordIn("13.8000, 100.5000"))
+        assertNull(RouteLine.coordIn("48.85660, 2.35220"))           // not Thailand
+        assertNull(RouteLine.coordIn("ซอย 12 ถนนตัวอย่าง 3.5"))
+        assertNull(RouteLine.coordIn("ร้านตัวอย่าง"))
+    }
+
+    @Test fun googleId_goesToTheRoute() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0, id = "ChIJexample0123456"))
+        assertEquals("ChIJexample0123456", reqs[0].toId); assertEquals(5, reqs[0].min)
+        answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.7 กม.")), 3000)
+        mc.onFix(13.8, 100.5, 40.0, 0.0, nav(sub = sub("1.7 กม.")), 40_000, null, null) // a later refetch keeps the place id
+        mc.onFix(13.8 + 600 * dLat, 100.5 + 300 / 108_100.0, 40.0, 0.0, nav(sub = sub("1.7 กม.")), 41_000)
+        assertTrue(reqs.drop(1).all { it.toId == "ChIJexample0123456" })
+    }
+
+    @Test fun log_hasNoPlaceIdAndNoCoordinates() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0, id = "ChIJsecret012345678"))
+        answer(0, rt(1700.0))
+        val all = rows.joinToString { it.toString() }
+        assertFalse(all.contains("ChIJsecret")); assertFalse(all.contains("13.8")); assertFalse(all.contains("100.5"))
+        assertTrue(pinRows().isNotEmpty() && pinRows().all { it["hasId"] != null || it["why"] == "far" })
+    }
+
+    // ---- first trip: no pin learned, the line must still be right ----
+
+    @Test fun firstTrip_nameWithBracket_innerPartIsNotAsked() {
+        first("ตลาดตัวอย่าง (ตลาดกลางคืน)", km = "3.4 กม.")
+        assertEquals(1, geos.size); assertEquals("ตลาดตัวอย่าง (ตลาดกลางคืน)", geos[0].q)
+        geoAnswer(hit(743.0)); answer(0, rt(3380.0))
+        assertTrue(mc.hasDest); assertEquals(1, geos.size); assertNull(end())
+    }
+
+    @Test fun firstTrip_homeLabelWithAddress_getsTheLine() {
+        first("บ้าน (12 ซอยตัวอย่าง 3)")
+        assertEquals("บ้าน (12 ซอยตัวอย่าง 3)", geos[0].q)
+        geoAnswer()                                  // the whole text finds nothing
+        assertEquals(2, geos.size); assertEquals("12 ซอยตัวอย่าง 3", geos[1].q)
+        geoAnswer(hit(1500.0)); answer(0, rt(1680.0))
+        assertTrue(mc.hasDest)
+        assertTrue(geos.none { it.q == "บ้าน" })    // the short label is never sent to Places
+    }
+
+    @Test fun firstTrip_searchedPlace_getsTheLine_withSourceInTheLog() {
+        first("ตลาดตัวอย่าง", km = "3.4 กม.")
+        geoAnswer(hit(743.0)); answer(0, rt(3380.0))
+        assertTrue(mc.hasDest)
+        val p = pinRows().single { it["ok"] == true }
+        assertEquals("google", p["src"]); assertEquals(3380, p["route"]); assertEquals(3400, p["maps"])
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("3.4 กม.")), 3000)
+        mc.onFix(13.8 + 30 * dLat, 100.5, 20.0, 0.0, nav(sub = sub("3.4 กม.")), 4000)
+        assertEquals(1, reqs.size)          // the winning answer IS the line: no second /route call
+        assertTrue(mc.js != "[]")
+    }
+
+    @Test fun firstTrip_twoBranchesSameKm_roadsDecide() {
+        mc.onDirections(dirs("ร้านตัวอย่าง", via = listOf("ถนนสอง")), 0)
+        first(km = "3.4 กม.")
+        geoAnswer(hit(1000.0, id = "ChIJbranchOne000001"), hit(1000.0, id = "ChIJbranchTwo000002", east = 900.0))
+        answer(0, rt(3400.0, desc = "via ถนนหนึ่ง")); answer(1, rt(3400.0, desc = "via ถนนสอง"))
+        assertTrue(mc.hasDest)
+        val ok = pinRows().single { it["ok"] == true }
+        assertEquals(3400, ok["route"]); assertTrue(ok["sig"].toString().contains("roads"))
+        assertEquals(listOf(false, true), pinRows().map { it["ok"] }) // the second branch (the one whose roads match) won
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("3.4 กม.")), 40_000)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, NavState.Snap("k", TurnText.REROUTING, null, sub("3.4 กม.")), 41_000)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("3.4 กม.")), 42_000)
+        assertEquals("ChIJbranchTwo000002", reqs.last().toId) // a refetch goes to the winner's place id
+    }
+
+    @Test fun firstTrip_twoBranchesSameEverything_drawNothing() {
+        first("ร้านตัวอย่าง", km = "3.4 กม.")
+        geoAnswer(hit(1000.0, id = "ChIJbranchOne000001"), hit(1000.0, id = "ChIJbranchTwo000002", east = 900.0))
+        answer(0, rt(3400.0)); answer(1, rt(3400.0))
+        assertFalse(mc.hasDest); assertEquals("ambiguous", end()); assertEquals("[]", mc.js)
+        assertEquals(1, geos.size) // a tie is not retried with another query
+    }
+
+    @Test fun firstTrip_kmOffBy300_isNotAcceptedAmongOthers() {
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, id = "ChIJbranchOne000001"), hit(1500.0, id = "ChIJbranchTwo000002", east = 900.0))
+        answer(0, rt(2000.0)); answer(1, rt(1700.0))
+        assertTrue(mc.hasDest)
+        assertEquals(2, rows.count { it["what"] == "pin" }); assertEquals(1700, pinRows().single { it["ok"] == true }["route"])
+    }
+
+    @Test fun firstTrip_addressPointAlongTheRoad_isCut() {
+        mc.onDirections(dirs("บ้าน (12 ซอยตัวอย่าง 3)", via = listOf("ถนนตัวอย่าง")), 0)
+        first(); geoAnswer(); geoAnswer(hit(1500.0))
+        answer(0, rt(1950.0, desc = "via ถนนตัวอย่าง"))
+        assertTrue(mc.hasDest)
+        assertEquals(250, pinRows().single { it["ok"] == true }["cut"])
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 3000)
+        assertTrue(mc.js != "[]")
+        assertTrue(mc.js.contains(String.format(java.util.Locale.US, "%.5f", 13.8 + 1700 * dLat))) // the line ends at Maps' 1.7 km
+        assertFalse(mc.js.contains(String.format(java.util.Locale.US, "%.5f", 13.8 + 1950 * dLat)))
+    }
+
+    @Test fun firstTrip_nearMissWithoutAgreeingRoads_isNotAccepted() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0))
+        answer(0, rt(1950.0, desc = "via ถนนอื่น"))
+        assertFalse(mc.hasDest); assertEquals("no_fit", end())
+    }
+
+    @Test fun quota_noPinFromTomTomLength() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0))
+        answer(0, rt(1700.0, src = "tomtom"))
+        assertFalse(mc.hasDest)
+        // …but a pin the app already trusts still gets the TomTom line
+        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { listOf(pin("ร้านตัวอย่าง")) }, {}, {})
+        reqs.clear()
+        c.onDirections(dirs("ร้านตัวอย่าง"), 0); c.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.7 กม.")), 1000)
+        c.onResult(reqs[0], rt(1700.0, src = "tomtom"), null, 10)
+        assertTrue(c.hasDest)
+    }
+
+    @Test fun busyDay_twoCandidatesInsteadOfThree() {
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, "ChIJone00000000001"), hit(1500.0, "ChIJtwo00000000002", east = 500.0), hit(1500.0, "ChIJthree000000003", east = -500.0), gused = 101)
+        answer(0, rt(9000.0)); answer(1, rt(9000.0))
+        assertEquals(2, reqs.size)
+    }
+
+    @Test fun hitsWithin150m_areOneCandidate_andFarHitsAreNotChecked() {
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, "ChIJone00000000001"), hit(1500.0, "ChIJtwo00000000002", east = 100.0), hit(9000.0, "ChIJfar00000000003"))
+        assertEquals(1, reqs.size) // the second is the same place, the third is farther than Maps' road
+    }
+
+    @Test fun zeroHits_endsNameNotFound_andShowsTheCard() {
+        first("ร้านตัวอย่าง"); geoAnswer()
+        assertEquals("name_not_found", end()); assertEquals(RouteLine.Status.NotFound("name_not_found"), mc.status)
+    }
+
+    @Test fun noNet_noLookup() {
+        net = false
+        first("ร้านตัวอย่าง")
+        assertTrue(geos.isEmpty()); assertEquals("no_net", end())
+    }
+
+    @Test fun lateGeocodeAnswerForAnEndedNavigation_isIgnored() {
+        first("ร้านตัวอย่าง")
+        mc.onFix(13.8, 100.5, 0.0, 0.0, idle, 2000)   // Maps stopped guiding
+        geoAnswer(hit(1500.0), t = 2500)
+        assertTrue(reqs.isEmpty()); assertFalse(mc.hasDest)
+    }
+
+
+    // ---- review fixes: fail closed, one call at a time, re-check every line, what an arrival saves ----
+
+    private fun fail(i: Int) = mc.onResult(reqs[i], null, "http 500", 50)
+
+    @Test fun candidates_areFetchedOneAtATime() { // the Worker's daily counter is read-modify-write: parallel calls undercount
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, "ChIJone00000000001"), hit(1500.0, "ChIJtwo00000000002", east = 500.0), hit(1500.0, "ChIJthree000000003", east = -500.0))
+        assertEquals(1, reqs.size)
+        answer(0, rt(9000.0)); assertEquals(2, reqs.size)
+        answer(1, rt(9000.0)); assertEquals(3, reqs.size)
+        answer(2, rt(1700.0))
+        assertTrue(mc.hasDest); assertEquals(listOf(0, 1, 2), reqs.map { it.cand })
+    }
+
+    @Test fun siblingWhoseRouteFailed_blocksAcceptance() {
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, "ChIJone00000000001"), hit(1500.0, "ChIJtwo00000000002", east = 900.0))
+        answer(0, rt(1700.0)); fail(1) // the second could be the place Maps goes to: unknown = no pick
+        assertFalse(mc.hasDest); assertEquals("incomplete", end()); assertEquals("[]", mc.js)
+        assertEquals(1, geos.size) // and no other query is tried after it
+    }
+
+    @Test fun siblingWithOnlyATomTomLength_blocksAcceptance() {
+        first("ร้านตัวอย่าง")
+        geoAnswer(hit(1500.0, "ChIJone00000000001"), hit(1500.0, "ChIJtwo00000000002", east = 900.0))
+        answer(0, rt(1700.0)); answer(1, rt(1700.0, src = "tomtom"))
+        assertFalse(mc.hasDest); assertEquals("incomplete", end())
+    }
+
+    @Test fun decide_unknownSibling_isIncomplete() {
+        val m = RouteLine.Maps(1700)
+        assertEquals("incomplete", RouteLine.decide(listOf(ev(rt(1700.0)), ev(null, east = 900.0)), m).why)
+        assertNull(RouteLine.decide(listOf(ev(null), ev(rt(1700.0), east = 900.0)), m).pick)
+    }
+
+    private fun rerouteAt(t: Long, km: String = "1.7 กม.") {
+        mc.onFix(13.8, 100.5, 20.0, 0.0, NavState.Snap("k", TurnText.REROUTING, null, sub(km)), t)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub(km)), t + 1000)
+    }
+
+    @Test fun acceptedPin_isRecheckedOnEveryNewLine() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        rerouteAt(40_000)
+        assertEquals(2, reqs.size); assertEquals("reroute", reqs[1].why)
+        answer(1, rt(1750.0))                        // agrees: kept
+        assertTrue(mc.hasDest)
+        rerouteAt(80_000)
+        answer(2, rt(4200.0))                        // Google now says 4.2 km to that pin while Maps says 1.7: it was the wrong place
+        assertFalse(mc.hasDest); assertEquals("recheck", end()); assertEquals("[]", mc.js)
+        assertEquals(false, pinRows().last()["ok"]); assertEquals("recheck", pinRows().last()["why"])
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 90_000)
+        assertEquals(3, reqs.size); assertEquals(1, geos.size) // no new guess on the same trip
+    }
+
+    @Test fun appDestination_isNotRechecked() { // ⌂ home / voice / phone: the point is known, only the drawing is gated
+        mc.setDest(13.8 + 1500 * dLat, 100.5, "home", 0)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 1000)
+        mc.onResult(reqs[0], rt(4200.0), null, 50)
+        assertTrue(mc.hasDest)
+    }
+
+    @Test fun arrival_unresolvedTrip_savesTheNavinfoKeyOnly() {
+        val ni = RouteLine.NavInfo("ร้านตัวอย่าง (สาขา 2)", null)
+        first(nav = ni); geoAnswer()                 // nothing found: no line, but Maps still guides there
+        val at = 13.8 + 1480 * dLat
+        mc.onFix(at, 100.5, 5.0, 0.0, arr("ศาลาตัวอย่าง"), 600_000, null, ni)
+        mc.onFix(at, 100.5, 0.0, 0.0, idle, 601_000)
+        assertEquals(setOf("ศาลาตัวอย่าง", "ร้านตัวอย่าง (สาขา 2)", "ร้านตัวอย่าง"), saved.single().names)
+        assertNull(saved.single().id)
+    }
+
+    @Test fun arrival_unresolvedScreenKey_isNotSaved() { // a screen / voice text of a trip that was never verified is not an alias
+        first("ร้านตัวอย่าง"); geoAnswer()
+        val at = 13.8 + 1480 * dLat
+        mc.onFix(at, 100.5, 5.0, 0.0, arr("ศาลาตัวอย่าง"), 600_000)
+        mc.onFix(at, 100.5, 0.0, 0.0, idle, 601_000)
+        assertEquals(setOf("ศาลาตัวอย่าง"), saved.single().names)
+    }
+
+
+    // ---- plan 116 C3: the pin from our Maps build (GuideDest) is source 1 ----
+
+    private fun mapsLine(m: Double) = RouteLine.Route(doubleArrayOf(13.8, 13.8 + m * dLat), doubleArrayOf(100.5, 100.5), src = "maps")
+    private fun hk(m: Double = 1740.0, line: Double? = 1680.0, east: Double = 0.0) = RouteLine.Hook(13.8 + m * dLat, 100.5 + east / 108_100.0, line?.let(::mapsLine), 12, 300)
+    private fun hookFix(t: Long, h: RouteLine.Hook?, nav: RouteLine.NavInfo? = null, km: String = "1.7 กม.", m: Double = 0.0) =
+        mc.onFix(13.8 + m * dLat, 100.5, 0.0, 0.0, nav(sub = sub(km)), t, null, nav, h)
+
+    @Test fun hook_isSourceOne_googleLineToThatPoint_noBookNoPlaces() {
+        book = listOf(pin("ร้านตัวอย่าง", m = 900.0))
+        mc.onDirections(dirs("ร้านตัวอย่าง"), 0)
+        val h = hk()
+        hookFix(1000, h)
+        assertEquals(1, reqs.size); assertEquals(13.8 + 1740 * dLat, reqs[0].toLat, 1e-9); assertNull(reqs[0].toId)
+        answer(0, rt(1700.0))
+        assertTrue(mc.hasDest); assertTrue(geos.isEmpty()); assertEquals(1, reqs.size)
+        val p = pinRows().single()
+        assertEquals("hook", p["src"]); assertEquals(true, p["ok"]); assertEquals("google", p["line"])
+        hookFix(2000, h, m = 30.0)
+        assertEquals("google", mc.src); assertEquals(1, reqs.size) // first trip: the line is up at the next fix, no second call
+    }
+
+    @Test fun hook_routeFails_drawsMapsOwnLine() {
+        val h = hk()
+        hookFix(1000, h, RouteLine.NavInfo("ร้านตัวอย่าง", null))
+        fail(0)
+        assertTrue(mc.hasDest); assertTrue(geos.isEmpty())
+        assertEquals("maps", pinRows().single()["line"])
+        hookFix(2000, h, RouteLine.NavInfo("ร้านตัวอย่าง", null), m = 30.0)
+        assertEquals("maps", mc.src); assertTrue(mc.js != "[]")
+    }
+
+    @Test fun hook_googleWrongWay_mapsLineAgrees_usesMapsLine() {
+        hookFix(1000, hk())
+        answer(0, rt(4000.0))      // Google took another road to the same pin
+        assertTrue(mc.hasDest); assertEquals("maps", pinRows().single()["line"])
+    }
+
+    @Test fun hook_thatDisagreesEverywhere_letsTheApiMatchingTakeOver() {
+        mc.onDirections(dirs("ร้านตัวอย่าง"), 0)
+        hookFix(1000, hk(line = 4000.0))
+        answer(0, rt(4000.0))
+        assertFalse(mc.hasDest)
+        assertEquals(false, pinRows().single()["ok"]); assertEquals(1, geos.size); assertEquals("ร้านตัวอย่าง", geos[0].q)
+    }
+
+    @Test fun hook_farther_thanMapsRoad_isNotChecked() {
+        mc.onDirections(dirs("ร้านตัวอย่าง"), 0)
+        hookFix(1000, hk(m = 9000.0))
+        assertTrue(reqs.isEmpty()); assertEquals(1, geos.size)
+    }
+
+    @Test fun hook_withNoTextAtAll_stillGivesTheLine() {
+        hookFix(1000, hk())
+        assertNull(end()); assertEquals(1, reqs.size)
+        answer(0, rt(1700.0))
+        assertTrue(mc.hasDest)
+        hookFix(2000, hk(), RouteLine.NavInfo("ร้านตัวอย่าง", null)) // navinfo's text arrives later: not a new destination
+        assertTrue(mc.hasDest); assertTrue(rows.none { it["what"] == "dest_changed" })
+        assertTrue(rows.none { it.values.any { v -> v is String && (v.contains("13.81") || v.contains("100.5")) } }) // no raw coordinates in the log
+    }
+
+    @Test fun newHookMidTrip_movesAHookPin() { // the destination changed inside Maps
+        hookFix(1000, hk()); answer(0, rt(1700.0))
+        hookFix(2000, hk(m = 1500.0, east = 900.0))
+        assertEquals("hook", rows.last { it["what"] == "dest_changed" }["why"])
+        assertEquals(2, reqs.size); assertEquals(100.5 + 900 / 108_100.0, reqs[1].toLon, 1e-9)
+        hookFix(3000, hk(m = 1505.0, east = 900.0))           // a new line to the same place: nothing changes
+        assertEquals(1, rows.count { it["what"] == "dest_changed" })
+    }
+
+    @Test fun recheck_ignoresATomTomAnswer() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        rerouteAt(40_000)
+        answer(1, rt(4200.0, src = "tomtom"))   // Google timed out once: TomTom's length says nothing about the pin
+        assertTrue(mc.hasDest)
+    }
+
+    @Test fun lateHook_replacesAMatchedPinThatIsElsewhere() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        assertTrue(mc.hasDest)
+        hookFix(3000, hk(m = 1500.0, east = 900.0))
+        assertEquals("hook", rows.last { it["what"] == "dest_changed" }["why"])
+        assertEquals(2, reqs.size); assertEquals(100.5 + 900 / 108_100.0, reqs[1].toLon, 1e-9)
+    }
+
+    @Test fun lateHook_atTheSamePlace_changesNothing() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        hookFix(3000, hk(m = 1560.0))
+        assertTrue(mc.hasDest); assertEquals(1, reqs.size); assertTrue(rows.none { it["what"] == "dest_changed" })
+    }
+
+    @Test fun lateHook_neverMovesAnAppDestination() { // ⌂ home: Maps goes to the point the app gave it; a stale hook must not win
+        mc.setDest(13.8 + 1500 * dLat, 100.5, "home", 0)
+        hookFix(1000, hk(m = 1500.0, east = 900.0))
+        assertTrue(mc.hasDest); assertEquals(1, reqs.size); assertEquals(100.5, reqs[0].toLon, 1e-9)
+    }
+
+    @Test fun hookPin_isNotDroppedByARecheck() { // it is Maps' own point; only the drawing is gated by the length
+        val h = hk()
+        hookFix(1000, h); answer(0, rt(1700.0))
+        hookFix(2000, h)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, NavState.Snap("k", TurnText.REROUTING, null, sub("1.7 กม.")), 40_000, null, null, h)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 41_000, null, null, h)
+        answer(1, rt(4200.0))
+        assertTrue(mc.hasDest)
+    }
+
+    // ---- what is learned ----
+
+    @Test fun arrival_savesNamesAndId_noDistanceMerge() {
+        first("ร้านตัวอย่าง (สาขา 2)"); geoAnswer(hit(1500.0, id = "ChIJexample0123456")); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        // arrival frame inside 150 m of Google's pin, then Maps ends
+        val at = 13.8 + 1480 * dLat
+        mc.onFix(at, 100.5, 5.0, 0.0, arr("ศาลาตัวอย่าง"), 600_000)
+        mc.onFix(at, 100.5, 0.0, 0.0, idle, 601_000)
+        val p = saved.single()
+        assertEquals(setOf("ศาลาตัวอย่าง", "ร้านตัวอย่าง (สาขา 2)", "ร้านตัวอย่าง"), p.names) // the inner part (an address, a branch) is never a name
+        assertEquals("ChIJexample0123456", p.id)
+        // two arrivals 100 m apart with different names stay two pins
+        val b = RouteLine.mergePin(listOf(p), pin("ที่อื่นตัวอย่าง", m = 1580.0))
+        assertEquals(2, b.size)
+        // the same name or the same id replaces
+        assertEquals(1, RouteLine.mergePin(b, pin("ศาลาตัวอย่าง", m = 5000.0)).count { "ศาลาตัวอย่าง" in it.names })
+        assertEquals(2, RouteLine.mergePin(b, pin("ใหม่ตัวอย่าง", m = 1480.0, id = "ChIJexample0123456")).size)
+    }
+
+    @Test fun arrival_idOnlyWhenTheCarArrivedAtGooglesPin() {
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0, id = "ChIJexample0123456")); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        val at = 13.8 + 1100 * dLat // 400 m short of the pin
+        mc.onFix(at, 100.5, 5.0, 0.0, arr("ศาลาตัวอย่าง"), 600_000)
+        mc.onFix(at, 100.5, 0.0, 0.0, idle, 601_000)
+        assertNull(saved.single().id)
     }
 
     @Test fun mapStop_savesThePendingArrival_andDropsTheDestination() {
-        val saved = ArrayList<RouteLine.Place>()
         val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, { saved += it })
         c.onFix(13.80904, 100.50925, 5.0, 90.0, arr("ร้านกาแฟ"), 600_000)
         c.onMapStop(601_000) // Maps' notification went and the gauge map stopped before any idle fix
-        assertEquals(listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925)), saved)
+        assertEquals(setOf("ร้านกาแฟ"), saved.single().names)
         c.setDest(13.9, 100.6, "home", 700_000)
         c.onFix(13.8, 100.5, 40.0, 0.0, nav(), 701_000)
         c.onMapStop(702_000)
@@ -432,318 +853,91 @@ class RouteLineTest {
         assertEquals("map_stop", rows.last()["why"])
     }
 
-    /** A failed guess first gets one fetch the other toll way (Maps may avoid tolls); the same line again = dropped. */
-    private fun RouteLine.Core.tollRetry(t: Long, s: NavState.Snap) {
-        assertEquals("toll_retry", rows.last()["what"])
-        onFix(13.8, 100.5, 0.0, 0.0, s, t)
-        assertEquals(true, reqs.last().noTolls)
-        onResult(reqs.last(), r, null, 300)
-        onFix(13.8, 100.5, 0.0, 0.0, s, t + 500)
+    @Test fun book_oldLabels_areRead_andRoundTrip() {
+        val old = """[{"label":"ตลาดตัวอย่าง / ซอย หมู่บ้านตัวอย่าง","lat":13.8,"lon":100.5},{"label":"บ้าน","lat":13.9,"lon":100.6}]"""
+        val b = RouteLine.parsePlaces(old)
+        assertEquals(setOf("ตลาดตัวอย่าง", "ซอย หมู่บ้านตัวอย่าง"), b[0].names); assertEquals(setOf("บ้าน"), b[1].names)
+        assertEquals(b, RouteLine.parsePlaces(RouteLine.encodePlaces(b)))
+        assertEquals(listOf(pin("a", m = 1.0, id = "ChIJabcdefghij")), RouteLine.parsePlaces(RouteLine.encodePlaces(listOf(pin("a", m = 1.0, id = "ChIJabcdefghij")))))
+        assertEquals(emptyList<RouteLine.Pin>(), RouteLine.parsePlaces("not json"))
+        // old entries are kept but never matched by containment
+        assertNull(RouteLine.pinFor(b, "บ้าน ")?.takeIf { false })
+        assertEquals(b[1], RouteLine.pinFor(b, " บ้าน "))
+        assertNull(RouteLine.pinFor(b, "หมู่บ้าน"))
     }
 
-    @Test fun mapsTrip_wrongGuessIsDropped_noLine() {
-        val saved = listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925))
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        val other = nav(sub = "9 นาที · 2.9 กม. · จะมาถึง 17:01 น.") // 2.9 km in Maps, the saved place's route is 2.0 km
-        c.onFix(13.8, 100.5, 0.0, 0.0, other, 1000)
-        assertEquals(1, reqs.size)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, other, 2000)
-        assertEquals("[]", c.js)
-        c.tollRetry(3000, other)
-        assertEquals("[]", c.js); assertFalse(c.hasDest)
-        assertEquals("learned_none", rows.last()["why"])
-        c.onFix(13.8, 100.5, 0.0, 0.0, other, 60_000) // not tried again in this navigation
-        assertEquals(2, reqs.size)
-        // ⌂ during a guess replaces it
-        c.setDest(13.9, 100.6, "home", 61_000); assertTrue(c.hasDest)
+    // ---- the validator ----
+
+    private fun ev(route: RouteLine.Route?, m: Double = 1500.0, src: String = "google", id: String? = null, east: Double = 0.0) = RouteLine.Eval(pin("x", m = m, src = src, id = id, east = east), route)
+
+    @Test fun lenAgrees_halfDisplayStepPlusMax100mOr2pct() {
+        assertTrue(RouteLine.lenAgrees(1850.0, 1700)); assertFalse(RouteLine.lenAgrees(1851.0, 1700))
+        assertTrue(RouteLine.lenAgrees(10_000 + 500.0 + 200.0, 10_000)); assertFalse(RouteLine.lenAgrees(10_701.0, 10_000))
     }
 
-    @Test fun mapsTrip_guessThatStopsFittingAfterARefetch_isDropped() {
-        val saved = listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925))
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 2000)
-        assertTrue(c.js != "[]")
-        assertEquals(true, rows.last { it["what"] == "learned" }["ok"])
-        c.onResult(reqs[0], r, null, 300) // a refetch brings a new line for the same guess
-        val short = nav(sub = "9 นาที · 1.0 กม. · จะมาถึง 17:01 น.")
-        c.onFix(13.8, 100.5, 0.0, 0.0, short, 3000)
-        c.tollRetry(4000, short)
-        assertEquals("[]", c.js); assertFalse(c.hasDest)
-        assertEquals("learned_none", rows.last()["why"])
+    @Test fun fits_straightLineNeverLongerThanTheRoad() {
+        assertTrue(RouteLine.fits(13.8, 100.5, pin("x", m = 1700.0), 1700)); assertFalse(RouteLine.fits(13.8, 100.5, pin("x", m = 1900.0), 1700))
+        assertTrue(RouteLine.fits(13.8, 100.5, pin("x", m = 743.0), 3400))   // the U-turn trip: no upper ratio
     }
 
-    @Test fun mapsTrip_namedPlace_usesNormalTolerance() {
-        val saved = listOf(RouteLine.Place("ร้านอาหารตัวอย่าง", 13.80904, 100.50925))
-        val far = nav(sub = "9 นาที · 2.5 กม. · จะมาถึง 17:01 น.") // route 2.0 km: 500 m off
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        c.onScreenName("ร้านอาหารตัวอย่าง", 500)
-        c.onFix(13.8, 100.5, 0.0, 0.0, far, 1000)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, far, 2000)
-        assertTrue(c.js != "[]")
-        val row = rows.last { it["what"] == "learned" }
-        assertEquals(true, row["named"]); assertEquals(true, row["ok"])
-
-        val n = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        n.onFix(13.8, 100.5, 0.0, 0.0, far, 1000)
-        n.onResult(reqs.last(), r, null, 300)
-        n.onFix(13.8, 100.5, 0.0, 0.0, far, 2000)
-        n.tollRetry(2500, far)
-        assertEquals("[]", n.js)
-        assertEquals("learned_none", rows.last()["why"])
+    @Test fun decide_oneAgrees_tieNeedsStrictlyMoreSignals_nearMissNeedsRoads() {
+        val m = RouteLine.Maps(1700, 300, listOf("ถนนสอง"), 3, listOf(300L, 400L))
+        assertEquals(1, RouteLine.decide(listOf(ev(rt(2000.0)), ev(rt(1700.0))), m).pick)
+        val far = ev(rt(1700.0, desc = "ถนนหนึ่ง", sec = 600))
+        val good = ev(rt(1700.0, desc = "ถนนสอง", sec = 300, gsteps = listOf(1000, 300, 400)), east = 900.0)
+        assertEquals(1, RouteLine.decide(listOf(far, good), m).pick)
+        assertTrue("fp" in RouteLine.decide(listOf(far, good), m).sig)
+        assertEquals("ambiguous", RouteLine.decide(listOf(ev(rt(1700.0)), ev(rt(1700.0), east = 900.0)), RouteLine.Maps(1700)).why)
+        assertEquals(0, RouteLine.decide(listOf(ev(rt(1700.0)), ev(rt(1700.0), east = 50.0)), RouteLine.Maps(1700)).pick) // the same place twice
+        assertEquals("no_fit", RouteLine.decide(listOf(ev(rt(1950.0))), RouteLine.Maps(1700)).why)                           // no roads on screen
+        assertEquals(250, RouteLine.decide(listOf(ev(rt(1950.0, desc = "x ถนนสอง"))), m).cut)
+        assertEquals("no_fit", RouteLine.decide(listOf(ev(rt(1950.0, desc = "x ถนนสอง")), ev(rt(2500.0))), m).why)          // near miss only when alone
+        assertEquals("no_fit", RouteLine.decide(listOf(ev(null)), m).why)
     }
 
-    @Test fun mapsTrip_homeLabel_goesToTheHomeButtonPoint() {
-        // car 2026-12-12 11:02: "บ้าน" matched saved "ร้านบ้านตัวอย่าง …" / "… หมู่บ้าน…" by substring
-        val saved = listOf(RouteLine.Place("บ้านสวนตัวอย่าง สาขา 2", 13.9, 100.4), RouteLine.Place("ตลาดตัวอย่าง / ซอย หมู่บ้านตัวอย่าง", 13.801, 100.501))
-        val home = RouteLine.Place("บ้าน", 13.81, 100.51)
-        val trip = nav(sub = "9 นาที · 1.7 กม. · จะมาถึง 17:01 น.")
-        for (label in listOf("บ้าน", "บ้าน (12 ถนนตัวอย่าง)")) {
-            reqs.clear()
-            val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {}, home = { home })
-            c.onScreenName(label, 500)
-            c.onFix(13.8, 100.5, 0.0, 0.0, trip, 1000)
-            assertEquals(1, reqs.size); assertEquals(home.lat, reqs[0].toLat, 1e-9); assertEquals(home.lon, reqs[0].toLon, 1e-9)
-            assertEquals("บ้าน", rows.last { it["what"] == "cands" }["byName"])
-        }
-        assertTrue(RouteLine.isHomeLabel("Home")); assertFalse(RouteLine.isHomeLabel("บ้านสวนตัวอย่าง"))
-        assertEquals(null, RouteLine.homePlace(null)); assertEquals(home, RouteLine.homePlace("13.81, 100.51"))
+    @Test fun roadsAgree_normalisesAbbreviationsSpacesAndKeepsDigits() {
+        val r = rt(1700.0, desc = "via ซอยตัวอย่าง 3 และ ถนนตัวอย่าง")
+        assertTrue(RouteLine.roadsAgree(r, RouteLine.Maps(1700, via = listOf("ซ.ตัวอย่าง 3", "ถ. ตัวอย่าง"))))
+        assertFalse(RouteLine.roadsAgree(r, RouteLine.Maps(1700, via = listOf("ซอยตัวอย่าง 4"))))
+        assertFalse(RouteLine.roadsAgree(r, RouteLine.Maps(1700)))
     }
 
-    @Test fun mapsTrip_guessFitsTheOtherTollWay_isShown() {
-        val saved = listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925))
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        val other = nav(sub = "9 นาที · 2.9 กม. · จะมาถึง 17:01 น.")
-        c.onFix(13.8, 100.5, 0.0, 0.0, other, 1000)
-        assertEquals(false, reqs[0].noTolls)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 2000) // Maps 2.0 km now (tolls avoided in Maps): the 2.0 km line fits
-        assertTrue(c.js != "[]")
-        val c2 = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {})
-        reqs.clear()
-        c2.onFix(13.8, 100.5, 0.0, 0.0, other, 1000)
-        c2.onResult(reqs[0], r, null, 300)
-        c2.onFix(13.8, 100.5, 0.0, 0.0, other, 2000)
-        assertEquals("toll_retry", rows.last()["what"])
-        c2.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3000)
-        assertEquals(true, reqs.last().noTolls)
-        c2.onResult(reqs.last(), r, null, 300)
-        c2.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3500)
-        assertTrue(c2.js != "[]"); assertEquals(true, rows.last { it["what"] == "learned" }["ok"])
+    @Test fun stepsMatch_lastTwoWithinTolerance() {
+        assertTrue(RouteLine.stepsMatch(listOf(9, 300, 400), listOf(310L, 380L)))
+        assertFalse(RouteLine.stepsMatch(listOf(9, 300, 700), listOf(310L, 380L)))
+        assertFalse(RouteLine.stepsMatch(listOf(400), listOf(310L, 380L))); assertFalse(RouteLine.stepsMatch(listOf(1, 2), null))
     }
 
-    @Test fun screenName_bareLabelKeepsTheRealName() {
-        val geos = ArrayList<RouteLine.GeoReq>()
+    @Test fun parse_readsSrcGerrDescAndSteps() {
+        val x = RouteLine.parse("""{"pts":[[13.8,100.5],[13.81,100.5]],"src":"tomtom","gerr":403,"rerr":"cap","desc":"via ถนน","gsteps":[5,6],"sec":90}""")!!
+        assertEquals("tomtom", x.src); assertEquals("403", x.gerr); assertEquals("cap", x.rerr); assertEquals(listOf(5, 6), x.gsteps); assertEquals(90, x.secs)
+        assertNull(RouteLine.parse("""{"pts":[[13.8,100.5],[13.81,100.5]]}""")!!.src)
+    }
+
+    // ---- the search card ----
+
+    @Test fun status_searchingCheckingFound_clearsAfter4s() {
+        first("ร้านตัวอย่าง")
+        assertTrue(mc.status is RouteLine.Status.Searching)
+        geoAnswer(hit(1500.0))
+        assertEquals(RouteLine.Status.Checking(1), mc.status)
+        answer(0, rt(1700.0))
+        assertEquals(RouteLine.Status.Found("ร้านตัวอย่าง", "google"), mc.status)
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.7 กม.")), 6000)
+        assertNull(mc.status)
+    }
+
+    @Test fun status_bookHitSaysSaved_notFoundClearsAfter6s() {
+        book = listOf(pin("ร้านตัวอย่าง"))
+        first("ร้านตัวอย่าง"); answer(0, rt(1700.0))
+        assertEquals(RouteLine.Status.Found("ร้านตัวอย่าง", "saved"), mc.status)
         val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("อาคารตัวอย่าง", 0)
-        c.onScreenName("ที่ทำงาน", 2000) // car 2026-12-01: Maps showed the bare label 2 s later
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3000)
-        assertEquals("อาคารตัวอย่าง", geos[0].q)
-        assertTrue(RouteLine.isBareLabel(" บ้าน ")); assertFalse(RouteLine.isBareLabel("บ้านสวน"))
-    }
-
-    @Test fun screenName_parsing() {
-        assertEquals("ที่ทำงาน (อาคารตัวอย่าง โดย กลุ่มตัวอย่าง)", RouteLine.screenDest("จุดหมาย, ที่ทำงาน (อาคารตัวอย่าง โดย กลุ่มตัวอย่าง)"))
-        assertNull(RouteLine.screenDest("ตำแหน่งเริ่มต้น, ตำแหน่งของคุณ")); assertNull(RouteLine.screenDest("จุดหมาย, ")); assertNull(RouteLine.screenDest(null))
-        assertEquals("อาคารตัวอย่าง โดย กลุ่มตัวอย่าง", RouteLine.geoQuery("ที่ทำงาน (อาคารตัวอย่าง โดย กลุ่มตัวอย่าง)"))
-        assertEquals("บ้านสวน คาเฟ่ (สาขา 2)", RouteLine.geoQuery("บ้านสวน คาเฟ่ (สาขา 2)"))
-        assertTrue(RouteLine.sameName("ร้านกาแฟ  / 12 ถนน", "ร้านกาแฟ")); assertFalse(RouteLine.sameName("ร้านกาแฟ", "ปั๊ม ปตท."))
-        assertFalse(RouteLine.sameName("บ้านสวน", "บ้")) // too short to mean anything
-        assertEquals(listOf(RouteLine.Place("x", 13.8, 100.5)), RouteLine.parseGeocodeScored("""{"results":[{"name":"n","lat":13.8,"lon":100.5}]}""", "x").map { it.first })
-        assertTrue(RouteLine.parseGeocodeScored("""{"error":"daily cap reached"}""", "x").isEmpty()); assertTrue(RouteLine.parseGeocodeScored("oops", "x").isEmpty())
-    }
-
-    @Test fun mapsTrip_screenNameIsGeocoded_thenVerifiedLikeAGuess() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("ที่ทำงาน (ร้านกาแฟ)", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 60_000) // 2.0 km in Maps
-        assertEquals(1, geos.size); assertEquals("ร้านกาแฟ", geos[0].q); assertTrue(reqs.isEmpty())
-        // two answers: one 30 km away (cannot be 2.0 km of road), one 1.4 km away
-        c.onGeocode(geos[0], listOf(RouteLine.Place("far", 13.8 + 30000 * dLat, 100.5), RouteLine.Place("ที่ทำงาน (ร้านกาแฟ)", 13.80904, 100.50925)), null, 200, 60_500)
-        assertEquals(1, rows.last { it["what"] == "geocode" }["fit"])
-        assertEquals("screen", rows.last { it["what"] == "dest" }["why"])
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 61_000)
-        assertEquals(1, reqs.size); assertEquals(13.80904, reqs[0].toLat, 0.0)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8 + 10 * dLat, 100.5, 20.0, 0.0, nav(), 62_000)
-        assertTrue(c.js != "[]")
-        // the next trip does not reuse the old reading
-        c.onFix(13.8, 100.5, 0.0, 0.0, idle, 200_000); c.onFix(13.8, 100.5, 0.0, 0.0, idle, 300_000)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 301_000)
-        assertEquals(1, geos.size)
-    }
-
-    @Test fun mapsTrip_screenName_savedPlaceWins_staleOrLateAnswersAreIgnored() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val saved = listOf(RouteLine.Place("ร้านกาแฟ  / 12 ถนน", 13.80904, 100.50925))
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {}, { geos += it })
-        c.onScreenName("ร้านกาแฟ", 0)
         c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        assertTrue(geos.isEmpty()); assertEquals(1, reqs.size) // the saved place with that name: no geocode call
-        assertEquals("ร้านกาแฟ  / 12 ถนน", rows.last { it["what"] == "cands" }["byName"])
-
-        val c2 = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c2.onScreenName("ที่อื่น", 0)
-        c2.onFix(13.8, 100.5, 0.0, 0.0, nav(), RouteLine.SCREEN_MS + 1000) // read too long ago
-        assertTrue(geos.isEmpty())
-        c2.onFix(13.8, 100.5, 0.0, 0.0, idle, 2_000_000)
-        c2.onScreenName("ร้านกาแฟ", 2_000_000)
-        c2.onFix(13.8, 100.5, 0.0, 0.0, nav(), 2_001_000)
-        assertEquals(1, geos.size)
-        c2.onFix(13.8, 100.5, 0.0, 0.0, idle, 2_002_000) // navigation ended before the answer came
-        c2.onGeocode(geos[0], listOf(RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925)), null, 900, 2_003_000)
-        assertFalse(c2.hasDest)
-    }
-
-    // ---- plan 039: name-scored geocode, no km-only fallback for a named trip, alias at arrival, cluster status ----
-
-    @Test fun mapsTrip_namedGeocodeResult_acceptedAt500mOff_unnamedIsNot() {
-        val far = nav(sub = "9 นาที · 2.5 กม. · จะมาถึง 17:01 น.") // route 2.0 km: 500 m off
-        val p = RouteLine.Place("ตลาดตัวอย่าง", 13.80904, 100.50925)
-        for (strong in listOf(setOf(p), emptySet())) {
-            reqs.clear()
-            val geos = ArrayList<RouteLine.GeoReq>()
-            val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-            c.onScreenName("ตลาดตัวอย่าง", 0)
-            c.onFix(13.8, 100.5, 0.0, 0.0, far, 1000)
-            assertEquals(2500, geos[0].remain) // sent to the Worker as km
-            c.onGeocode(geos[0], listOf(p), null, 200, 1500, strong)
-            c.onFix(13.8, 100.5, 0.0, 0.0, far, 2000)
-            c.onResult(reqs[0], r, null, 300)
-            c.onFix(13.8, 100.5, 0.0, 0.0, far, 3000)
-            if (strong.isEmpty()) c.tollRetry(4000, far)
-            val row = rows.last { it["what"] == "learned" }
-            if (strong.isEmpty()) {
-                assertEquals(false, row["ok"]); assertEquals("[]", c.js)
-                assertEquals("name_not_found", rows.last()["why"])
-            } else {
-                assertEquals(true, row["named"]); assertEquals(true, row["ok"]); assertTrue(c.js != "[]")
-            }
-        }
-        assertEquals(listOf(p to 3, RouteLine.Place("ตลาดตัวอย่าง", 13.9, 100.6) to 0),
-            RouteLine.parseGeocodeScored("""{"results":[{"name":"n","lat":13.80904,"lon":100.50925,"score":3},{"lat":13.9,"lon":100.6}]}""", "ตลาดตัวอย่าง"))
-    }
-
-    @Test fun mapsTrip_nameKnown_nothingFits_noKmOnlyGuess() {
-        val saved = listOf(RouteLine.Place("ร้านอาหารตัวอย่าง", 13.80904, 100.50925)) // fits Maps' 2.0 km, but it is not the named place
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {}, { geos += it })
-        c.onScreenName("ตลาดตัวอย่าง", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        assertEquals(0, rows.last { it["what"] == "cands" }["n"])
-        c.onGeocode(geos[0], listOf(RouteLine.Place("ตลาดตัวอย่าง", 13.8 + 30000 * dLat, 100.5)), null, 200, 1500) // 30 km: no fit
-        assertEquals("name_not_found", rows.last()["why"])
-        assertFalse(c.hasDest); assertTrue(reqs.isEmpty())
-        assertEquals(RouteLine.Status.NotFound("name_not_found"), c.status)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 60_000) // not tried again in this navigation
-        assertTrue(reqs.isEmpty()); assertEquals(1, geos.size)
-
-        // no network: no geocode, still no km-only guess
-        val n = RouteLine.Core({ reqs += it }, { false }, { rows += it }, { saved }, {}, { geos += it })
-        n.onScreenName("ตลาดตัวอย่าง", 0)
-        n.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        assertEquals(1, geos.size); assertTrue(reqs.isEmpty()); assertFalse(n.hasDest)
-        assertEquals("name_not_found", rows.last()["why"])
-
-        // no name at all: the km-only guess still runs
-        val k = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, {}, { geos += it })
-        k.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        assertEquals(1, reqs.size); assertEquals("learned", rows.last { it["what"] == "dest" }["why"])
-    }
-
-    @Test fun mapsTrip_arrivalSavesTheTripName_nextTripHitsByName() {
-        val saved = ArrayList<RouteLine.Place>()
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { saved }, { saved += it }, { geos += it })
-        c.onScreenName("ตลาดตัวอย่าง", 0)
-        c.onFix(13.8, 100.5, 40.0, 0.0, nav(), 1000)
-        c.onGeocode(geos[0], emptyList(), null, 200, 1500) // TomTom lacks it: no line
-        c.onFix(13.80904, 100.50925, 5.0, 90.0, arr("ตลาดนัด ตัวอย่างหนึ่ง  / 12 ถนน"), 600_000)
-        c.onFix(13.80904, 100.50925, 0.0, 90.0, idle, 605_000)
-        assertEquals(listOf(RouteLine.Place("ตลาดตัวอย่าง / ตลาดนัด ตัวอย่างหนึ่ง  / 12 ถนน", 13.80904, 100.50925)), saved)
-
-        c.onScreenName("ตลาดตัวอย่าง", 3_600_000)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3_601_000)
-        assertEquals(1, geos.size); assertEquals(1, reqs.size) // by name, no network call
-        assertEquals(saved[0].label, rows.last { it["what"] == "cands" }["byName"])
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8 + 10 * dLat, 100.5, 20.0, 0.0, nav(), 3_602_000)
-        assertEquals(RouteLine.Status.Found(saved[0].label, "saved"), c.status)
-
-        // an arrival label that already holds the name is saved as it is
-        val s2 = ArrayList<RouteLine.Place>()
-        val c2 = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { s2 }, { s2 += it }, { geos += it })
-        c2.onScreenName("ร้านกาแฟ", 0)
-        c2.onFix(13.8, 100.5, 40.0, 0.0, nav(), 1000)
-        c2.onFix(13.80904, 100.50925, 5.0, 90.0, arr("ร้านกาแฟ  / 12 ถนน"), 600_000)
-        c2.onFix(13.80904, 100.50925, 0.0, 90.0, idle, 605_000)
-        assertEquals("ร้านกาแฟ  / 12 ถนน", s2.single().label)
-    }
-
-    @Test fun status_searchingCheckingFound_clearsAfter4s_onceperGuess() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("ร้านกาแฟ", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        assertEquals(RouteLine.Status.Searching(1, 3, "ร้านกาแฟ"), c.status)
-        val p = RouteLine.Place("ร้านกาแฟ", 13.80904, 100.50925)
-        c.onGeocode(geos[0], listOf(p), null, 200, 1500, setOf(p))
-        assertEquals(RouteLine.Status.Checking(1), c.status)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 2000)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3000)
-        assertEquals(RouteLine.Status.Found("ร้านกาแฟ", "tomtom"), c.status)
-        val v = c.statusVersion
-        c.onResult(reqs[0], r, null, 300) // a refetch: the guess is checked again, the card is not shown again
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 4000)
-        assertEquals(v, c.statusVersion)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 6900)
-        assertTrue(c.status is RouteLine.Status.Found)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 7000)
-        assertNull(c.status)
-        assertEquals(listOf("Searching(step=1, of=3, name=ร้านกาแฟ)", "Checking(n=1)", "Found(name=ร้านกาแฟ, src=tomtom)", null),
-            rows.filter { it["what"] == "status" }.map { it["status"] })
-    }
-
-    @Test fun status_googleHit_foundSaysGoogle() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("ตลาดตัวอย่าง", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        val hits = RouteLine.parseGeoHits("""{"results":[{"name":"ตลาดตัวอย่าง ตัวอย่างหนึ่ง","lat":13.80904,"lon":100.50925,"kind":"google","score":3,"id":"ChIJ_x","addr":"ตัวอย่าง"}],"src":"google"}""")
-        assertEquals(listOf(RouteLine.GeoHit("ตลาดตัวอย่าง ตัวอย่างหนึ่ง", 13.80904, 100.50925, "google", 3, "ChIJ_x", "ตัวอย่าง")), hits)
-        val p = RouteLine.Place("ตลาดตัวอย่าง", hits[0].lat, hits[0].lon)
-        c.onGeocode(geos[0], listOf(p), null, 200, 1500, setOf(p), setOf(p))
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 2000)
-        c.onResult(reqs[0], r, null, 300)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 3000)
-        assertEquals(RouteLine.Status.Found("ตลาดตัวอย่าง", "google"), c.status)
-    }
-
-    @Test fun status_notFound_clearsAfter6s_orAtNavEnd() {
-        val geos = ArrayList<RouteLine.GeoReq>()
-        val c = RouteLine.Core({ reqs += it }, { true }, { rows += it }, { emptyList() }, {}, { geos += it })
-        c.onScreenName("ที่ไม่มี", 0)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 1000)
-        c.onGeocode(geos[0], emptyList(), "http 429", 200, 1500)
-        assertEquals(RouteLine.Status.NotFound("name_not_found"), c.status)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 7400)
-        assertTrue(c.status is RouteLine.Status.NotFound)
+        assertEquals(RouteLine.Status.NotFound("no_name"), c.status)
         c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 7500)
         assertNull(c.status)
-
-        c.onFix(13.8, 100.5, 0.0, 0.0, idle, 8000)
-        c.onScreenName("ที่ไม่มี", 9000)
-        c.onFix(13.8, 100.5, 0.0, 0.0, nav(), 10_000)
-        c.onGeocode(geos[1], emptyList(), null, 200, 10_500)
-        assertTrue(c.status is RouteLine.Status.NotFound)
-        c.onFix(13.8, 100.5, 0.0, 0.0, idle, 11_000) // navigation ended
-        assertNull(c.status)
     }
+
 
     @Test fun searchArgs_jsForTheCard() {
         // the JVM's org.json writes … as … (Android's does not); both are the same JS string
@@ -755,6 +949,8 @@ class RouteLineTest {
         assertTrue(RouteLine.searchArgs(RouteLine.Status.Found("x", "tomtom")).contains("TomTom · ตรงกับ Maps"))
         assertEquals("'found',\"พบ: x\",\"Google · ตรงกับ Maps\",3", RouteLine.searchArgs(RouteLine.Status.Found("x", "google")))
         assertEquals("'fail',\"ไม่พบเส้นทางที่ตรงกับ Maps\",\"ใช้ Maps นำทางต่อ\",0", RouteLine.searchArgs(RouteLine.Status.NotFound("name_not_found")))
+        assertEquals("'fail',\"ไม่พบหมุดที่ตรงกับ Maps\",\"ใช้ Maps นำทางต่อ\",0", RouteLine.searchArgs(RouteLine.Status.NotFound("ambiguous")))
+        assertTrue(RouteLine.searchArgs(RouteLine.Status.NotFound("no_name")).contains("ไม่พบหมุดที่ตรงกับ Maps"))
     }
 
     // ---- traffic jams (#25): TomTom sectionType=traffic, indices into the Worker's simplified pts ----

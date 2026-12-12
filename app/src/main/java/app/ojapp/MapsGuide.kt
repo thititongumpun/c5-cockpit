@@ -15,6 +15,7 @@ import java.io.File
  */
 class MapsGuide : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (i.hasExtra("dest_lat")) onHook(c, i) // plan 116 C2/C3: GuideDest's broadcast, no navinfo in it
         val b = i.getByteArrayExtra("navinfo") ?: return
         if (b.size > MAX_BYTES) return log(c, linkedMapOf("what" to "too_big", "len" to b.size))
         save(c, b)
@@ -24,6 +25,7 @@ class MapsGuide : BroadcastReceiver() {
         NavState.setThen(LauncherTap.thenKind(then)) // #107: Google's next step on the cluster pill, also with Maps covered
         NavState.setLanes(lanes)
         NavState.setGoogle(google(st)) // plan 107: the junction picture needs the current maneuver, not only its lanes
+        NavState.setInfo(runCatching { destText(b) }.getOrNull(), st.mapNotNull { it.m }.takeLast(2).takeIf { it.size == 2 }) // plan 116: the destination text of the navigation that runs + its last step lengths
         val now = SystemClock.elapsedRealtime()
         if (b.contentEquals(last) || now - lastAt < MIN_GAP_MS) return
         last = b; lastAt = now
@@ -32,6 +34,14 @@ class MapsGuide : BroadcastReceiver() {
     }
 
     private fun log(c: Context, f: Map<String, Any?>) = ProbeLog.post(c, "guide", f)
+
+    private fun onHook(c: Context, i: Intent) {
+        val h = hookOf(i.getDoubleExtra("dest_lat", Double.NaN), i.getDoubleExtra("dest_lon", Double.NaN), i.getIntArrayExtra("line"), i.getLongExtra("walk_ms", -1), i.getIntExtra("walk_nodes", -1))
+        if (h != null) NavState.setHook(h)
+        // no coordinates and no name in the log: whether it was usable, Maps' line size, the walk's cost on the car
+        log(c, linkedMapOf("what" to "dest", "hook" to if (h != null) "ok" else "bad", "named" to !i.getStringExtra("dest_name").isNullOrBlank(),
+            "line" to h?.line?.size, "len" to h?.line?.len?.toInt(), "ms" to i.getLongExtra("walk_ms", -1), "nodes" to i.getIntExtra("walk_nodes", -1)))
+    }
 
     /** Plan 082: the whole message (the `b64` row is cut at 6000 chars) as probe/img/navinfo-<ms>.bin, uploaded with the logs; tools/navinfo-scan.py reads it. */
     private fun save(c: Context, b: ByteArray) {
@@ -48,6 +58,22 @@ class MapsGuide : BroadcastReceiver() {
 
     companion object {
         const val MAX_BYTES = 32 * 1024
+        const val MAX_LINE_PTS = 2000
+
+        /** GuideDest's extras -> a hook: the point must be a finite point in Thailand; Maps' line ([line] = pairs of 2^30 Mercator lon, lat)
+         *  is kept only when every point decodes inside Thailand and it is not oversized (anyone can send this broadcast). */
+        fun hookOf(lat: Double, lon: Double, line: IntArray?, ms: Long, nodes: Int): RouteLine.Hook? {
+            if (!th(lat, lon)) return null
+            val route = line?.takeIf { it.size >= 4 && it.size % 2 == 0 && it.size / 2 <= MAX_LINE_PTS }?.let { a ->
+                val n = a.size / 2
+                val la = DoubleArray(n) { mLat(a[2 * it + 1]) }; val lo = DoubleArray(n) { mLon(a[2 * it]) }
+                RouteLine.Route(la, lo, src = "maps").takeIf { (0 until n).all { k -> th(la[k], lo[k]) } }
+            }
+            return RouteLine.Hook(lat, lon, route, ms, nodes)
+        }
+        private fun th(la: Double, lo: Double) = la in 5.0..21.0 && lo in 97.0..106.0
+        private fun mLon(a: Int) = (a / 1073741824.0 + 0.5) * 360 - 180
+        private fun mLat(b: Int) = Math.toDegrees(2 * Math.atan(Math.exp(b / 1073741824.0 * 2 * Math.PI)) - Math.PI / 2)
         const val MIN_GAP_MS = 2000L
         const val B64_MAX = 6000
         const val SAVE_GAP_MS = 120_000L

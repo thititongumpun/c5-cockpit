@@ -290,7 +290,7 @@ object VoiceTools {
                     // The list was just read out: this name is the answer to "which one?", so it is matched to the list, never geocoded (car 2026-12-05: a misheard name -> another province)
                     val asked = lastPlaces.takeIf { System.currentTimeMillis() - placesAskAt < PLACE_ASK_MS }
                     val k = asked?.let { pendingPick(to, it.map { g -> g.name }) } ?: PICK_PASS
-                    val p = if (k >= 0) null else Prefs.places(c).firstOrNull { it.label.equals(to, true) || (to.length >= 4 && it.label.contains(to, true)) } // "หมู่บ้าน X" must not hit "บ้าน"
+                    val p = if (k >= 0) null else RouteLine.pinFor(Prefs.places(c), to) // equality only: "หมู่บ้าน X" never hits "บ้าน" (plan 116)
                     when {
                         asked != null && k >= 0 -> done(google(c, asked[k], cmd.noTolls || lastPlacesNoTolls))
                         p != null -> done(nav(c, "${p.lat},${p.lon}", p.label, cmd.noTolls) { RouteLine.setDest(c, p.lat, p.lon, "voice", cmd.noTolls) })
@@ -423,7 +423,7 @@ object VoiceTools {
             val h = Prefs.home(c)?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 2 } ?: return null to "ยังไม่ได้ตั้งตำแหน่งบ้านใน C5 App"
             return Pt("บ้าน", h[0], h[1], null) to null
         }
-        val p = Prefs.places(c).firstOrNull { it.label.equals(dest, true) || (dest.length >= 4 && it.label.contains(dest, true)) }
+        val p = RouteLine.pinFor(Prefs.places(c), dest)
         if (p != null) return Pt(p.label, p.lat, p.lon, null) to null
         val (body, err) = RouteLine.workerGet("/geocode", "q=${java.net.URLEncoder.encode(dest, "UTF-8")}&near=${ll(from[0])},${ll(from[1])}")
         val g = body?.let(RouteLine::parseGeoHits)?.firstOrNull() ?: return null to "หา $dest ไม่เจอ${err?.let { " ($it)" } ?: ""}"
@@ -435,7 +435,7 @@ object VoiceTools {
         val from = RouteLine.lastFix ?: EvStations.liveLat?.let { la -> EvStations.liveLon?.let { doubleArrayOf(la, it) } } ?: return "ยังไม่รู้ตำแหน่งรถ"
         val (pt, err) = resolve(c, dest, from)
         pt ?: return err!!
-        val saved = pt.hit == null && (dest == null || Prefs.places(c).any { it.label == pt.name })
+        val saved = pt.hit == null && (dest == null || Prefs.places(c).any { RouteLine.norm(pt.name) in it.names })
         return tripPlanTo(c, pt.name, pt.lat, pt.lon, saved, dest == null, pt.hit)
     }
 
@@ -752,7 +752,7 @@ object VoiceTools {
 
     private fun navByName(c: Context, to: String, noTolls: Boolean, done: (String) -> Unit) {
         val once = java.util.concurrent.atomic.AtomicBoolean(false)
-        fun byName() { if (once.compareAndSet(false, true)) done(nav(c, Uri.encode(to), to, noTolls) { RouteLine.noTolls = noTolls; RouteLine.onScreenName(c, to) }) }
+        fun byName() { if (once.compareAndSet(false, true)) done(nav(c, Uri.encode(to), to, noTolls) { RouteLine.noTolls = noTolls; RouteLine.onName(c, to) }) }
         h.postDelayed({ byName() }, GEO_TIMEOUT_MS)
         val fix = RouteLine.lastFix
         val near = fix?.let { "&near=${"%.5f".format(Locale.US, it[0])},${"%.5f".format(Locale.US, it[1])}" } ?: ""

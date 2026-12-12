@@ -432,7 +432,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             w.evaluateJavascript("window.setLanes?(setLanes(${lanes ?: "null"}),1):0") { r -> if (r != "1" && web === w) sentLanes = "unset" }
             log("lanes ${lanes ?: "-"}")
         }
-        val tag = RouteLine.tag
+        val tag = RouteLine.tag.let { t -> if (t == "shown") "shown:${RouteLine.src ?: "tomtom"}" else t } // plan 116 B5: who drew the line
         if (tag != sentTag) {
             sentTag = tag
             w.evaluateJavascript("window.setRouteTag?(setRouteTag(${ExtrasJson.quote(tag)}),1):0") { r -> if (r != "1" && web === w) sentTag = null }

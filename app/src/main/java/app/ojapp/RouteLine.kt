@@ -66,6 +66,9 @@ object RouteLine {
         val lat: DoubleArray, val lon: DoubleArray, val jams: List<Jam> = emptyList(),
         val steps: List<Step> = emptyList(), val lanes: List<Lanes> = emptyList(),
         val limits: List<Limit> = emptyList(),
+        /** Plan 116: who drew it (`google` | `tomtom`), why not Google ([gerr]) / why no speed limits ([rerr]), Google's route text and step lengths, Google's minutes ([secs]). */
+        val src: String? = null, val gerr: String? = null, val rerr: String? = null,
+        val desc: String = "", val gsteps: List<Int> = emptyList(), val secs: Int = 0,
     ) {
         /** metres along the line from its start to point i */
         val cum = DoubleArray(lat.size).also { for (i in 1 until lat.size) it[i] = it[i - 1] + dist(lat[i - 1], lon[i - 1], lat[i], lon[i]) }
@@ -104,7 +107,10 @@ object RouteLine {
             val s = j.optInt("s", -1); val e = j.optInt("e", -1); val kmh = j.optInt("kmh", 0)
             if (s < 0 || e <= s || e >= a.length() || kmh !in 5..200) null else Limit(s, e, kmh)
         }
-        return Route(DoubleArray(a.length()) { a.getJSONArray(it).getDouble(0) }, DoubleArray(a.length()) { a.getJSONArray(it).getDouble(1) }, jams, steps, lanes, limits)
+        val gs = o.optJSONArray("gsteps")
+        return Route(DoubleArray(a.length()) { a.getJSONArray(it).getDouble(0) }, DoubleArray(a.length()) { a.getJSONArray(it).getDouble(1) }, jams, steps, lanes, limits,
+            o.optString("src").ifEmpty { null }, o.opt("gerr")?.toString(), o.optString("rerr").ifEmpty { null }, o.optString("desc"),
+            (0 until (gs?.length() ?: 0)).map { gs!!.optInt(it) }, o.optInt("sec", 0))
     }
 
     /** #078: the speed limit (km/h) of the stretch [alongM] metres along the line; null between sections or past the end (never guessed). */
@@ -321,13 +327,16 @@ object RouteLine {
         return lastAt == 0L || now - lastAt >= gap
     }
 
-    // ---- learned destinations (gmaps-dest path A): trips started inside Google Maps give no destination, but Maps names it at
-    // arrival and the car has a GPS fix there. Next time the trip's remaining km picks the saved place. ----
+    // ---- destination matching (plan 116): a text never identifies a place, a pin does ----
 
-    data class Place(val label: String, val lat: Double, val lon: Double)
+    /** A place the app knows: [names] = normalised texts Maps showed for it (matched by equality only), [id] = Google place id when the arrival confirmed it, [src] = book | coord | google | tomtom. */
+    data class Pin(val names: Set<String>, val lat: Double, val lon: Double, val id: String? = null, val src: String = "book") {
+        val label get() = names.firstOrNull().orEmpty()
+    }
     const val ARRIVE_M = 150
     const val ARRIVE_KEEP_MS = 120_000L
     const val MAX_PLACES = 40
+    const val SAME_PLACE_M = 150.0
 
     /** The arrival frame: no title, the destination's name as text, at most 150 m left (car logs 2026-11-21…25). Else null. */
     fun arrivalLabel(s: NavState.Snap): String? {
@@ -336,68 +345,137 @@ object RouteLine {
         return t.takeIf { (TurnText.parseSub(s.sub)?.second ?: Int.MAX_VALUE) <= ARRIVE_M }
     }
 
-    /** Newest first; [p] replaces a place with the same label or within 150 m ("บ้าน (…)" and its street address are one place). */
-    fun mergePlace(list: List<Place>, p: Place, max: Int = MAX_PLACES): List<Place> =
-        (listOf(p) + list.filter { it.label != p.label && dist(it.lat, it.lon, p.lat, p.lon) > ARRIVE_M }).take(max)
+    fun norm(text: String) = text.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ").trim()
 
-    /**
-     * Saved places that can be where Maps is going: the straight line to it is not longer than Maps' remaining [remainM], and the
-     * road is at most ~2.5x the straight line. Best first (a road is typically 1.3x the straight line), at most [max].
-     */
-    fun candidates(list: List<Place>, lat: Double, lon: Double, remainM: Int, max: Int = 3): List<Place> =
-        list.map { it to EvStations.haversineKm(lat, lon, it.lat, it.lon) * 1000 }
-            .filter { (_, d) -> d > 300 && d <= remainM * 1.02 + 100 && remainM <= d * 2.5 + 1500 }
-            .sortedBy { (_, d) -> abs(remainM - 1.3 * d) }.take(max).map { it.first }
-
-    /** A well-named place (Google / name score) only has to be no farther in a straight line than Maps' road km: a detour (one-way soi,
-     *  U-turn on a divided road) can make the road far longer (car 2026-12-12: ตลาดตัวอย่าง 743 m away, Maps 3.4 km). The route length check still decides. */
-    fun namedFits(list: List<Place>, lat: Double, lon: Double, remainM: Int): List<Place> =
-        list.filter { EvStations.haversineKm(lat, lon, it.lat, it.lon) * 1000 <= remainM * 1.02 + 100 }
-
-    /** A guessed destination must fit much tighter than a known one: within max(400 m, 5 %), and Maps must show a distance. */
-    fun learnedOk(routeRemainM: Double, mapsRemainM: Int?) = mapsRemainM != null && lengthOk(routeRemainM, mapsRemainM, 400.0, 0.05)
-
-    fun encodePlaces(list: List<Place>): String = org.json.JSONArray().also { a ->
-        list.forEach { a.put(JSONObject().put("label", it.label).put("lat", it.lat).put("lon", it.lon)) }
-    }.toString()
-    fun parsePlaces(raw: String?): List<Place> = try {
-        val a = org.json.JSONArray(raw ?: "[]")
-        (0 until a.length()).map { a.getJSONObject(it) }.map { Place(it.getString("label"), it.getDouble("lat"), it.getDouble("lon")) }
-    } catch (_: Exception) { emptyList() }
-
-    // ---- destination name from Maps' own screen (gmaps-dest path B): the directions screen (before Start) shows the destination
-    // field with the content description "จุดหมาย, <name>" (car tree dump 2026-11-25). The Worker geocodes the name; the result
-    // is only a guess and must pass learnedOk like a saved place. A saved place with that name wins without a geocode call. ----
-
-    const val DEST_PREFIX = "จุดหมาย, "
-    const val SCREEN_MS = 600_000L        // a name read longer ago than this is not tied to a navigation that starts now
-
-    fun screenDest(desc: String?): String? =
-        desc?.takeIf { it.startsWith(DEST_PREFIX) }?.substring(DEST_PREFIX.length)?.trim()?.takeIf { it.length >= 2 }
-
-    /** Maps' bare saved-place label with no place in it ("ที่ทำงาน", "บ้าน"): useless to geocode. */
-    fun isBareLabel(name: String) = name.trim() in setOf("บ้าน", "ที่ทำงาน", "Home", "Work")
-
-    /** Maps' own home label, bare or wrapped around the address ("บ้าน (441 …)"). */
-    fun isHomeLabel(name: String) = name.trim().let { it == "บ้าน" || it.equals("Home", true) || Regex("""^(?:บ้าน|Home)\s*\(""").containsMatchIn(it) }
-
-    /** "lat,lng" from the Home button -> a place, null when unset or unreadable. */
-    fun homePlace(raw: String?): Place? = raw?.split(",")?.takeIf { it.size == 2 }?.let { (a, b) -> a.trim().toDoubleOrNull()?.let { la -> b.trim().toDoubleOrNull()?.let { Place("บ้าน", la, it) } } }
-
-    /** What to geocode: "ที่ทำงาน (อาคารตัวอย่าง …)" / "บ้าน (…)" are Maps' own labels wrapped around the place. */
-    fun geoQuery(name: String): String = Regex("""^(?:บ้าน|ที่ทำงาน)\s*\((.+)\)$""").find(name.trim())?.groupValues?.get(1)?.trim() ?: name.trim()
-
-    /** A saved place's label and a screen name are the same place when one contains the other (arrival labels add "/ address"). */
-    fun sameName(a: String, b: String): Boolean {
-        fun n(s: String) = s.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ").trim()
-        val x = n(a); val y = n(b)
-        return minOf(x.length, y.length) >= 4 && (x.contains(y) || y.contains(x))
+    /** The whole text, and for a text that ends with ")" also the part before the last "(" and the part inside it. Structure only, no label list. */
+    fun parts(text: String): List<String> {
+        val t = text.trim()
+        val open = t.lastIndexOf('(')
+        if (!t.endsWith(")") || open < 0) return listOf(t)
+        val outer = t.substring(0, open).trim(); val inner = t.substring(open + 1, t.length - 1).trim()
+        return if (outer.isEmpty() || inner.isEmpty()) listOf(t) else listOf(t, outer, inner)
     }
 
-    /** Worker body {"results":[{"lat":…,"lon":…},…]} -> places named [label], best first. */
+    private val COORD = Regex("""(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})""")
+    private val PLUS = Regex("""\b[23456789CFGHJMPQRVWX]{8}\+[23456789CFGHJMPQRVWX]{2,}""")
+    private const val OLC = "23456789CFGHJMPQRVWX"
+    private fun inThailand(la: Double, lo: Double) = la in 5.5..20.6 && lo in 97.3..105.7
 
-    /** Same, with the Worker's name score (plan 039: 3 same name, 2 one contains the other, 1 same start, 0 none; missing = 0). */
-    fun parseGeocodeScored(json: String, label: String): List<Pair<Place, Int>> = parseGeoHits(json).map { Place(label, it.lat, it.lon) to it.score }
+    /** A destination written as decimal "lat,lon" or a full plus code, inside Thailand; null otherwise. */
+    fun coordIn(text: String): Pair<Double, Double>? {
+        COORD.find(text)?.let { m -> val la = m.groupValues[1].toDouble(); val lo = m.groupValues[2].toDouble(); if (inThailand(la, lo)) return la to lo }
+        val code = PLUS.find(text.uppercase(Locale.ROOT))?.value ?: return null
+        val d = code.replace("+", "").take(10).map { OLC.indexOf(it) }
+        if (d.size < 10) return null
+        var la = -90.0; var lo = -180.0; var res = 20.0
+        for (i in 0 until 5) { la += d[2 * i] * res; lo += d[2 * i + 1] * res; if (i < 4) res /= 20 }
+        la += res / 2; lo += res / 2
+        return (la to lo).takeIf { inThailand(it.first, it.second) }
+    }
+
+    /** The pin whose names hold [key] (equality after [norm]); newest first. */
+    fun pinFor(book: List<Pin>, key: String): Pin? = norm(key).let { k -> book.firstOrNull { k in it.names } }
+
+    /** Newest first; replaces a pin that shares a name or the Google place id. Distance never merges two pins. */
+    fun mergePin(list: List<Pin>, p: Pin, max: Int = MAX_PLACES): List<Pin> =
+        (listOf(p) + list.filter { o -> o.names.none { it in p.names } && !(p.id != null && o.id == p.id) }).take(max)
+
+    /** The straight line from the car to the pin is no longer than Maps' remaining road (+2 % + 100 m): a road is never shorter. */
+    fun fits(lat: Double, lon: Double, pin: Pin, remainM: Int) = EvStations.haversineKm(lat, lon, pin.lat, pin.lon) * 1000 <= remainM * 1.02 + 100
+
+    fun encodePlaces(list: List<Pin>): String = org.json.JSONArray().also { a ->
+        list.forEach { a.put(JSONObject().put("names", org.json.JSONArray(it.names.toList())).put("lat", it.lat).put("lon", it.lon).also { o -> it.id?.let { id -> o.put("id", id) } }) }
+    }.toString()
+    /** Reads the old shape too: label "A / B" = names {A, B}, a plain label = {label}. */
+    fun parsePlaces(raw: String?): List<Pin> = try {
+        val a = org.json.JSONArray(raw ?: "[]")
+        (0 until a.length()).map { a.getJSONObject(it) }.map { o ->
+            val names = o.optJSONArray("names")?.let { n -> (0 until n.length()).map { n.getString(it) } } ?: o.getString("label").split(" / ")
+            Pin(names.map(::norm).filter { it.isNotEmpty() }.toCollection(LinkedHashSet()), o.getDouble("lat"), o.getDouble("lon"), o.optString("id").ifEmpty { null })
+        }
+    } catch (_: Exception) { emptyList() }
+
+    // ---- what Maps shows about the trip, and the one validator every candidate passes ----
+
+    /** Maps' remaining [remainM] / [remainS] (notification), the selected route card's [via] roads and step count, navinfo's last step lengths [tail]. */
+    class Maps(val remainM: Int, val remainS: Int? = null, val via: List<String> = emptyList(), val steps: Int? = null, val tail: List<Long>? = null)
+
+    /** Maps shows km with one decimal (step 100 m) below 10 km, whole above: half a display step plus max(100 m, 2 %). */
+    fun lenAgrees(routeM: Double, mapsM: Int) = abs(routeM - mapsM) <= (if (mapsM >= 10_000) 500.0 else 50.0) + max(100.0, 0.02 * mapsM)
+
+    private fun road(s: String) = s.lowercase(Locale.ROOT).replace("ซ.", "ซอย").replace("ถ.", "ถนน").replace(Regex("""[\s.]+"""), "")
+    /** Every road Maps names for its route appears in the Google route's text; no road on screen = no signal. */
+    fun roadsAgree(r: Route, m: Maps) = m.via.isNotEmpty() && road(r.desc).let { d -> m.via.all { road(it) in d } }
+
+    /** Last two step lengths within max(40 m, 20 %) of Maps' own (navinfo). A tie-break and a logged field, not a gate. */
+    fun stepsMatch(route: List<Int>, navinfo: List<Long>?): Boolean {
+        if (navinfo == null || navinfo.size < 2 || route.size < 2) return false
+        return (1..2).all { k -> val a = route[route.size - k].toDouble(); val b = navinfo[navinfo.size - k].toDouble(); abs(a - b) <= max(40.0, 0.2 * b) }
+    }
+
+    /** The agreeing signals other than length. */
+    fun signals(r: Route, m: Maps): Set<String> = buildSet {
+        if (m.remainS != null && r.secs > 0 && abs(r.secs - m.remainS) <= max(120.0, 0.15 * m.remainS)) add("min")
+        if (roadsAgree(r, m)) add("roads")
+        if (m.steps != null && r.gsteps.isNotEmpty() && abs(r.gsteps.size - m.steps) <= 1) add("steps")
+        if (stepsMatch(r.gsteps, m.tail)) add("fp")
+    }
+
+    class Eval(val pin: Pin, val route: Route?)
+    /** [pick] = index into the candidates or null; [why] = ok | near | no_fit | ambiguous | incomplete; [cut] = metres to cut off the end (near miss longer than Maps). */
+    class Verdict(val pick: Int?, val why: String, val sig: Set<String> = emptySet(), val cut: Int = 0)
+
+    /** A TomTom length is no evidence for a pin found by name: only a pin the app already trusts (book, coordinates, hook) may use it. */
+    private fun eligible(e: Eval) = e.route != null && (e.route.src != "tomtom" || e.pin.src in setOf("book", "coord", "hook"))
+
+    /**
+     * A sibling with no usable route (failed, or only a TomTom length) could be the place Maps goes to: nothing is picked (incomplete).
+     * Length (required) picks; no candidate is taken because it came first. One agrees: it wins. Several agree and are > 150 m apart:
+     * the one with strictly more other signals, else none (ambiguous). None agrees: a single candidate within max(400 m, 5 %) whose roads agree
+     * (an address point a little along the right road), cut to Maps' length when longer.
+     */
+    fun decide(ev: List<Eval>, m: Maps): Verdict {
+        val ok = ev.indices.filter { eligible(ev[it]) }
+        if (ev.size > 1 && ok.size < ev.size) return Verdict(null, "incomplete")
+        val agree = ok.filter { lenAgrees(ev[it].route!!.len, m.remainM) }
+        if (agree.size == 1) return Verdict(agree[0], "ok", signals(ev[agree[0]].route!!, m))
+        if (agree.size > 1) {
+            val first = ev[agree[0]].pin
+            if (agree.all { dist(first.lat, first.lon, ev[it].pin.lat, ev[it].pin.lon) <= SAME_PLACE_M }) return Verdict(agree[0], "ok", signals(ev[agree[0]].route!!, m))
+            val sig = agree.associateWith { signals(ev[it].route!!, m) }
+            val top = sig.values.maxOf { it.size }
+            val best = sig.filter { it.value.size == top }
+            return if (best.size == 1 && agree.count { sig[it]!!.size == top } == 1) Verdict(best.keys.first(), "ok", best.values.first()) else Verdict(null, "ambiguous")
+        }
+        if (ev.size == 1 && ok.size == 1) {
+            val r = ev[0].route!!
+            if (abs(r.len - m.remainM) <= max(400.0, 0.05 * m.remainM) && roadsAgree(r, m)) return Verdict(0, "near", signals(r, m), max(0, (r.len - m.remainM).toInt()))
+        }
+        return Verdict(null, "no_fit")
+    }
+
+    /** F5: the line cut to [m] metres from its start, with the jams / limits / steps that still lie on it. */
+    fun cutRoute(r: Route, m: Double): Route {
+        val pts = clip(r, 0.0, m)
+        if (pts.size < 2) return r
+        val n = pts.size
+        return Route(DoubleArray(n) { pts[it][0] }, DoubleArray(n) { pts[it][1] }, r.jams.filter { it.e < n }, r.steps.filter { it.at <= m }, r.lanes.filter { it.at <= m },
+            r.limits.filter { it.e < n }, r.src, r.gerr, r.rerr, r.desc, r.gsteps, r.secs)
+    }
+
+    // ---- the directions screen / navinfo / voice give the trip key; the Worker geocodes it ----
+
+    const val SCREEN_MS = 600_000L        // a reading older than this is not tied to a navigation that starts now
+    const val NAV_MS = 30_000L            // navinfo text age
+    const val MAX_CANDS = 3
+    const val BUSY_CANDS = 2              // Worker says more than this many Google routes were used today
+    const val BUSY_ROUTES = 100
+
+    /** navinfo of our Maps build: the destination text of the navigation that really runs, and its last step lengths. */
+    class NavInfo(val dest: String?, val tail: List<Long>?)
+
+    /** Plan 116 C3, from our Maps build (GuideDest): the destination waypoint's own point, Maps' own line ([Route.src] "maps"), the walk's time and nodes. */
+    class Hook(val lat: Double, val lon: Double, val line: Route?, val ms: Long = 0, val nodes: Int = 0)
 
     /** One Worker /geocode result; [kind] "google" (plan 042: [id] = Google place id, [addr] = address) | "poi" | "addr". */
     data class GeoHit(val name: String, val lat: Double, val lon: Double, val kind: String, val score: Int, val id: String, val addr: String)
@@ -409,8 +487,9 @@ object RouteLine {
         }
     } catch (_: Exception) { emptyList() }
 
-    /** A geocode result whose name matches this well is a known place: normal tolerance (lengthOk), not learnedOk. */
-    const val NAMED_SCORE = 2
+    /** Worker body -> (gerr, gused): why Google Places did not answer, and how many Google routes were used today. */
+    fun parseGeoMeta(json: String): Pair<String?, Int> = try { JSONObject(json).let { it.opt("gerr")?.toString() to it.optInt("gused", 0) } } catch (_: Exception) { null to 0 }
+
     const val FOUND_MS = 4_000L
     const val NOT_FOUND_MS = 6_000L
 
@@ -430,38 +509,43 @@ object RouteLine {
             is Status.Searching -> "'search',${q("กำลังค้นหาปลายทาง…")},${q("${s.name} · ${s.step}/${s.of}")},${s.step}"
             is Status.Checking -> "'check',${q("ตรวจเส้นทาง…")},${q("พบ ${s.n} แห่ง")},2"
             is Status.Found -> "'found',${q("พบ: ${s.name}")},${q(when (s.src) { "saved" -> "ที่บันทึกไว้"; "google" -> "Google · ตรงกับ Maps"; else -> "TomTom · ตรงกับ Maps" })},3"
-            is Status.NotFound -> "'fail',${q("ไม่พบเส้นทางที่ตรงกับ Maps")},${q("ใช้ Maps นำทางต่อ")},0"
+            is Status.NotFound -> "'fail',${q(if (s.why == "no_name" || s.why == "ambiguous") "ไม่พบหมุดที่ตรงกับ Maps" else "ไม่พบเส้นทางที่ตรงกับ Maps")},${q("ใช้ Maps นำทางต่อ")},0"
         }
     }
 
     // ---- state (unit-tested through Core with a fake clock and fetcher) ----
 
     class GeoReq(val name: String, val q: String, val lat: Double, val lon: Double, val remain: Int, val gen: Int)
-    class Req(val fromLat: Double, val fromLon: Double, val toLat: Double, val toLon: Double, val len: Int?, val why: String, val gen: Int, val hdg: Int? = null, val noTolls: Boolean = false)
-    private class Dest(val lat: Double, val lon: Double, val why: String, val setAt: Long, val label: String? = null)
+    class Req(val fromLat: Double, val fromLon: Double, val toLat: Double, val toLon: Double, val len: Int?, val why: String, val gen: Int, val hdg: Int? = null, val noTolls: Boolean = false,
+              val toId: String? = null, val min: Int? = null, val cand: Int = -1)
+    private class Dest(val lat: Double, val lon: Double, val why: String, val setAt: Long, val label: String? = null, val key: String? = null, val pin: Pin? = null)
+    private class Reading(val key: String, val from: String, val d: LauncherTap.Directions, val at: Long)
+    private class Cand(val pin: Pin, var route: Route? = null, var done: Boolean = false)
+    private class Resolve(val key: String, val from: String, val lat: Double, val lon: Double, val maps: Maps, val hdg: Int?, val tolls: Boolean, val gen: Int, val queries: ArrayList<String>) {
+        var cands = ArrayList<Cand>(); var pending = 0; var geoWait = false; var evaluated = false
+        var hook: Hook? = null; var later: List<Pin> = emptyList() // the hook pin is checked alone first; book / coordinate pins after it
+    }
 
     class Core(
         private val fetch: (Req) -> Unit, private val hasNet: () -> Boolean, private val log: (Map<String, Any?>) -> Unit,
-        private val places: () -> List<Place> = { emptyList() }, private val savePlace: (Place) -> Unit = {},
+        private val places: () -> List<Pin> = { emptyList() }, private val savePlace: (Pin) -> Unit = {},
         private val geocode: (GeoReq) -> Unit = {},
         private val baseNoTolls: () -> Boolean = { false },
-        private val home: () -> Place? = { null },
     ) {
-        private var screenName: String? = null // destination name last read from Maps' directions screen
-        private var screenAt = 0L
-        private var geoGen = 0                 // bumped when the navigation it was asked for is over: a late answer is ignored
-        private var geoWait = false
-        private val fromScreen = HashSet<Place>()
-        private val fromGoogle = HashSet<Place>() // plan 042: geocode hits from Google Places (card says Google)
-        private var arrive: Place? = null     // latest arrival frame + the fix it was seen at
+        private var reading: Reading? = null   // the one current trip reading (directions screen or voice); replaced by the next valid one
+        private var navKey: String? = null     // navinfo's destination text of this navigation (the previous one, for a change)
+        private var rs: Resolve? = null        // the destination is being looked for
+        private var rGen = 0                   // bumped when the lookup is over or dropped: a late answer is ignored
+        private var noNameLogged = false
+        private var clock = 0L                 // the last `now` seen: results arrive without one
+        private var lastSecs: Int? = null      // Maps' remaining seconds at the last frame
+        private var arrive: Pin? = null        // latest arrival frame + the fix it was seen at
         private var arriveAt = 0L
-        private var mapsTried = false         // this navigation's destination was already looked for among the saved places
-        private val queue = ArrayList<Place>()
-        private var learned: Place? = null    // the destination is a guess from the saved places…
-        private var verified = false          // …that passed learnedOk
-        private val named = HashSet<Place>() // the saved place matching the trip's name, geocode hits with a name score >= 2: normal tolerance
-        private var tripName: String? = null // the name (screen or voice) this Maps-started trip goes to; saved with the arrival
+        private var mapsTried = false          // this navigation's destination was already looked for
         private var dest: Dest? = null
+        private var trip: Pair<String, Pin>? = null // the resolved key and pin of this navigation: kept past `arrived` until the navigation ends, for the arrival save
+        private var usedHook: Hook? = null          // the hook point this navigation already looked at
+        private var tripNav: String? = null         // navinfo's text of this navigation when it was the key: saved at arrival even when nothing was resolved
         private var gen = 0               // bumped on every new or dropped destination: a late fetch result is ignored
         private var route: Route? = null
         private var rescan = false        // after a fetch: search the whole line once
@@ -470,12 +554,14 @@ object RouteLine {
         private var goneAt = 0L
         private var shown = false
         private var lenHidden = false     // plan 082: the route exists but lengthOk hides it
-        /** Plan 082 route tag: `shown` = TomTom line drawn, `mismatch` = hidden because it disagrees with Maps, `none`. */
+        /** Plan 082 route tag: `shown` = line drawn, `mismatch` = hidden because it disagrees with Maps, `none`. */
         val tag get() = if (shown) "shown" else if (lenHidden && route != null) "mismatch" else "none"
+        /** Plan 116 B5: who drew the line (`google` / `tomtom`), null when none. */
+        val src get() = if (shown) route?.src else null
         private var offAt = 0L
         private var mismatchAt = 0L
         private var lenRefetches = 0
-        private var tollFlip = false      // the line is fetched the other toll way (Maps' own "avoid tolls" is not readable): flipped when the length disagrees
+        private var tollFlip = false      // the line is fetched the other toll way: flipped when the length disagrees
         private var want: String? = null  // a refetch waiting for fetchDue
         private var inFlight = false
         private var lastFetchAt = 0L
@@ -490,7 +576,7 @@ object RouteLine {
         var version = 0; private set
         var js = "[]"; private set
         var jamsJs = "[]"; private set     // [[level,[[lat,lon],…]],…] inside the drawn window, same version as [js]
-        /** #107: the arrow after Maps' current turn and the junction's lanes ({"d":[…],"f":[…]}), from the TomTom steps; null = nothing. */
+        /** #107: the arrow after Maps' current turn and the junction's lanes ({"d":[…],"f":[…]}); null = nothing. */
         var thenKind: String? = null; private set
         var lanesJs: String? = null; private set
         private fun setGuide(g: Guide?) {
@@ -521,12 +607,11 @@ object RouteLine {
         var status: Status? = null; private set
         var statusVersion = 0; private set
         private var statusAt = 0L
-        private var foundFor: Place? = null   // the guess the Found card was shown for: a refetch re-check shows it once only
 
         private fun setStatus(s: Status?, now: Long) {
             if (s == status) return
             status = s; statusAt = now; statusVersion++
-            log(linkedMapOf("what" to "status", "status" to s?.toString()))
+            log(linkedMapOf("what" to "status", "status" to s?.javaClass?.simpleName, "why" to (s as? Status.NotFound)?.why, "src" to (s as? Status.Found)?.src)) // no name: it may be a coordinate
         }
 
         /** Where to draw the car: on the line when it is drawn and the fix is within SNAP_M of it, else the fix itself. When snapped, a third element is the line's bearing there (#69). */
@@ -540,53 +625,52 @@ object RouteLine {
         /** A destination OJApp itself started a navigation to; replaces any guess. */
         fun setDest(lat: Double, lon: Double, why: String, now: Long) { dropGuesses(); setStatus(null, now); start(lat, lon, why, now) }
 
-        private fun dropGuesses() { queue.clear(); fromScreen.clear(); fromGoogle.clear(); named.clear(); tripName = null; foundFor = null; geoWait = false; geoGen++ }
+        private fun dropGuesses() { rs = null; rGen++; trip = null; tripNav = null }
 
-        /** Maps' directions screen names the destination (LauncherTapService); used by the next trip started inside Maps. */
-        fun onScreenName(name: String, now: Long) {
-            // car 2026-12-01 08:15: "อาคารตัวอย่าง …" then 2 s later the bare saved label "ที่ทำงาน", which Google geocoded to another place
-            if (isBareLabel(name) && screenName?.let { !isBareLabel(it) && now - screenAt <= SCREEN_MS } == true) { screenAt = now; return }
-            if (name != screenName) log(linkedMapOf("what" to "screen", "name" to name))
-            screenName = name; screenAt = now
+        /** Maps' directions screen (LauncherTapService): a snapshot is a trip reading only when the origin is the car, the destination a real place and the route loaded. Nothing is asked of the network here. */
+        fun onDirections(d: LauncherTap.Directions, now: Long) = accept(d, "screen", now)
+
+        /** A destination name with no screen (Gemini "ไป X"): a text-only reading. */
+        fun onName(name: String, now: Long) =
+            accept(LauncherTap.Directions(LauncherTap.YOUR_LOCATION.first(), name.trim(), true, null, null, null, emptyList(), null, null), "voice", now)
+
+        private fun accept(d: LauncherTap.Directions, from: String, now: Long) {
+            if (!d.isTrip) return
+            val key = d.dest!!.trim()
+            if (key.length < 2) return
+            reading = Reading(key, from, d, now)
         }
 
-        /**
-         * Geocode answer, on the main thread: plausible results go in front of the saved-place guesses, in the Worker's order (name
-         * ranking, plan 039). [strong] = results whose name matches well (score >= NAMED_SCORE): checked with the normal tolerance.
-         */
-        fun onGeocode(q: GeoReq, found: List<Place>, err: String?, ms: Long, now: Long, strong: Set<Place> = emptySet(), google: Set<Place> = emptySet()) {
-            if (q.gen != geoGen || !geoWait) return
-            geoWait = false
-            val plausible = candidates(found, q.lat, q.lon, q.remain, max = found.size).toSet() + namedFits(found.filter { it in strong }, q.lat, q.lon, q.remain)
-            val fit = found.filter { it in plausible }.take(3)
-            log(linkedMapOf("what" to "geocode", "ok" to (err == null), "name" to q.name, "q" to q.q, "n" to found.size, "fit" to fit.size, "named" to fit.count { it in strong }, "err" to err, "ms" to ms))
-            fromScreen += fit; fromGoogle += fit.filter { it in google }; named += fit.filter { it in strong }; queue.addAll(0, fit)
-            if (fit.isNotEmpty()) setStatus(Status.Checking(fit.size), now)
-            if (dest == null) nextCandidate(now)
-        }
+        private fun fresh(now: Long) = reading?.takeIf { now - it.at <= SCREEN_MS }
 
-        private fun start(lat: Double, lon: Double, why: String, now: Long, label: String? = null) {
+        private fun keysAgree(a: String, b: String): Boolean = parts(a).map(::norm).toSet().intersect(parts(b).map(::norm).toSet()).isNotEmpty()
+
+        private fun start(lat: Double, lon: Double, why: String, now: Long, label: String? = null, key: String? = null, pin: Pin? = null) {
             reset()
-            dest = Dest(lat, lon, why, now, label)
-            log(linkedMapOf("what" to "dest", "why" to why, "lat" to lat, "lon" to lon))
+            dest = Dest(lat, lon, why, now, label, key, pin)
+            log(linkedMapOf("what" to "dest", "why" to why))
         }
 
         /** Arrival frames carry the destination's name: keep the latest with its fix, save it when the navigation ends. */
         private fun learn(lat: Double, lon: Double, snap: NavState.Snap, now: Long) {
-            arrivalLabel(snap)?.let { arrive = Place(it, lat, lon); arriveAt = now }
+            arrivalLabel(snap)?.let { arrive = Pin(linkedSetOf(norm(it)), lat, lon); arriveAt = now }
             if (snap.active) return
             saveArrival(now)
         }
 
         /**
-         * The trip's name (screen or voice) goes into the saved label ("<name> / <arrival label>") so it hits by name next time with
-         * no network call; one place, because mergePlace keeps one place per 150 m.
+         * The pin is written only at arrival: names = the arrival label, plus the trip key when the trip was resolved (checked against Maps) or
+         * the key is navinfo's (the navigation that really ran), as `X (Y)` and `X`; never the inner `Y` (an address or a branch, shared by
+         * other places). The Google place id only when the arrival fix is within 150 m of that Google pin.
          */
         private fun saveArrival(now: Long) {
             arrive?.takeIf { now - arriveAt <= ARRIVE_KEEP_MS }?.let { a ->
-                val p = tripName?.takeIf { !sameName(it, a.label) }?.let { a.copy(label = "$it / ${a.label}") } ?: a
+                val names = LinkedHashSet(a.names)
+                (trip?.first ?: tripNav)?.let { k -> parts(k).take(2).forEach { names += norm(it) } }
+                val id = trip?.second?.takeIf { it.id != null && dist(a.lat, a.lon, it.lat, it.lon) <= ARRIVE_M }?.id
+                val p = Pin(names, a.lat, a.lon, id)
                 savePlace(p)
-                log(linkedMapOf("what" to "learned", "label" to p.label, "lat" to p.lat, "lon" to p.lon))
+                log(linkedMapOf("what" to "learned", "names" to p.names.size, "hasId" to (id != null), "key" to (trip != null)))
             }
             arrive = null
         }
@@ -595,7 +679,7 @@ object RouteLine {
         fun onMapStop(now: Long) {
             saveArrival(now)
             arrival(NavState.Snap(), now)
-            mapsTried = false; dropGuesses(); setStatus(null, now)
+            mapsTried = false; navKey = null; noNameLogged = false; dropGuesses(); setStatus(null, now)
             if (dest != null) clear("map_stop")
         }
 
@@ -616,21 +700,123 @@ object RouteLine {
             }
         }
 
-        private fun nextCandidate(now: Long) {
-            val c = queue.removeFirstOrNull()
-            if (c == null) {
-                // a known name that nothing fits means the trip is not to a saved place: no km-only guess (plan 039, ตลาดตัวอย่าง → ร้านอาหารตัวอย่าง)
-                val why = if (tripName != null) "name_not_found" else if (learned != null) "learned_none" else return
-                setStatus(Status.NotFound(why), now)
-                return clear(why)
+        // ---- resolving the key of a Maps-started trip: book / coordinates, then Google Places by the structure of the text ----
+
+        private fun resolveStart(key: String, from: String, lat: Double, lon: Double, hdg: Int?, snap: NavState.Snap, nav: NavInfo?, now: Long, hook: Hook? = null) {
+            val (secs, remain) = TurnText.parseSub(snap.sub) ?: return
+            val ps = parts(key)
+            val rd = reading?.takeIf { keysAgree(it.key, key) }?.d
+            val maps = Maps(remain, secs, rd?.via ?: emptyList(), rd?.steps, nav?.tail)
+            val tolls = rd?.avoidTolls ?: baseNoTolls()
+            val queries = ArrayList<String>().also { q -> if (from == "hook") return@also; q += ps[0]; if (ps.size == 3 && coordIn(key) == null) q += ps[2] }
+            val r = Resolve(key, from, lat, lon, maps, hdg, tolls, ++rGen, queries)
+            rs = r
+            if (from == "navinfo") tripNav = key
+            val coord = (coordIn(key) ?: ps.getOrNull(2)?.let(::coordIn))
+            if (coord != null) queries.clear()
+            val book = places().let { b -> pinFor(b, key) ?: ps.getOrNull(1)?.let { pinFor(b, it) } }
+            log(linkedMapOf("what" to "key", "text" to if (coord != null || from == "hook") from else key, "from" to from, "parts" to ps.size, "book" to (book != null), "coord" to (coord != null), "hook" to (hook != null), "maps" to remain))
+            val pins = listOfNotNull(book, coord?.let { Pin(linkedSetOf(norm(key)), it.first, it.second, null, "coord") })
+            setStatus(Status.Searching(1, 1 + queries.size, key), now)
+            if (hook == null) return launch(r, pins, now)
+            usedHook = hook; r.hook = hook; r.later = pins
+            launch(r, listOf(Pin(if (from == "hook") emptySet() else linkedSetOf(norm(key)), hook.lat, hook.lon, null, "hook")), now)
+        }
+
+        /** Checks each pin that can be where Maps goes (straight line <= Maps' road) with one Google route; none left -> the next query. */
+        private fun launch(r: Resolve, pins: List<Pin>, now: Long, limit: Int = MAX_CANDS) {
+            val ok = pins.filter { fits(r.lat, r.lon, it, r.maps.remainM) }.fold(ArrayList<Pin>()) { acc, p -> // results within 150 m of each other are one candidate
+                if (acc.none { dist(it.lat, it.lon, p.lat, p.lon) <= SAME_PLACE_M }) acc += p; acc }.take(limit)
+            pins.filter { it !in ok }.forEach { log(linkedMapOf("what" to "pin", "ok" to false, "src" to it.src, "why" to "far")) }
+            r.cands = ArrayList(ok.map { Cand(it) }); r.pending = ok.size
+            if (ok.isEmpty()) return nextStage(r, now)
+            setStatus(Status.Checking(ok.size), now)
+            fetchCand(r, 0)
+        }
+
+        /** One candidate route at a time: the Worker's daily counters are read-modify-write, so parallel calls would undercount. */
+        private fun fetchCand(r: Resolve, i: Int) {
+            val p = r.cands[i].pin
+            fetch(Req(r.lat, r.lon, p.lat, p.lon, r.maps.remainM, "pin", r.gen, r.hdg, r.tolls, p.id, r.maps.remainS?.let { s -> (s + 30) / 60 }, i))
+        }
+
+        private fun nextStage(r: Resolve, now: Long) {
+            if (r.hook != null || r.later.isNotEmpty()) { val p = r.later; r.hook = null; r.later = emptyList(); return launch(r, p, now) }
+            val q = r.queries.removeFirstOrNull() ?: return finish(r, if (r.evaluated) "no_fit" else "name_not_found", now)
+            if (!hasNet()) return finish(r, "no_net", now)
+            r.geoWait = true
+            geocode(GeoReq(r.key, q, r.lat, r.lon, r.maps.remainM, r.gen))
+        }
+
+        private fun finish(r: Resolve, why: String, now: Long) {
+            if (rs !== r) return
+            rs = null
+            setStatus(Status.NotFound(why), now)
+            log(linkedMapOf("what" to "end", "why" to why))
+        }
+
+        /**
+         * Geocode answer, on the main thread. Hits that cannot be where Maps goes drop out; at most 3 are checked (2 when the Worker says
+         * Google routes are running out).
+         */
+        fun onGeocode(q: GeoReq, hits: List<GeoHit>, err: String?, ms: Long, now: Long, gerr: String? = null, gused: Int = 0) {
+            val r = rs?.takeIf { it.gen == q.gen && it.geoWait } ?: return
+            r.geoWait = false
+            val pins = hits.map { Pin(linkedSetOf(norm(r.key)), it.lat, it.lon, it.id.ifEmpty { null }, if (it.kind == "google") "google" else "tomtom") }
+            val fit = pins.count { fits(r.lat, r.lon, it, r.maps.remainM) }
+            log(linkedMapOf("what" to "geocode", "ok" to (err == null), "q" to if (coordIn(q.q) != null) "coord" else q.q, "n" to hits.size, "fit" to fit, "err" to err, "gerr" to gerr, "src" to hits.firstOrNull()?.kind, "ids" to hits.count { it.id.isNotEmpty() }, "ms" to ms))
+            if (err != null) return finish(r, "geocode_failed", now)
+            launch(r, pins, now, if (gused > BUSY_ROUTES) BUSY_CANDS else MAX_CANDS)
+        }
+
+        private fun onCand(q: Req, rt: Route?, err: String?, ms: Long, now: Long) {
+            val r = rs?.takeIf { it.gen == q.gen } ?: return
+            val c = r.cands.getOrNull(q.cand)?.takeIf { !it.done } ?: return
+            c.done = true; c.route = rt; r.pending--; if (rt != null) r.evaluated = true
+            log(linkedMapOf("what" to "fetch", "ok" to (rt != null), "cand" to true, "len" to rt?.len?.toInt(), "src" to rt?.src, "gerr" to rt?.gerr, "rerr" to rt?.rerr, "hasId" to (q.toId != null), "err" to if (rt == null) err else null, "ms" to ms))
+            if (r.pending > 0) return fetchCand(r, q.cand + 1)
+            val v = decide(r.cands.map { Eval(it.pin, it.route) }, r.maps)
+            r.hook?.let { return hookDone(r, it, c, v, now) }
+            r.cands.forEachIndexed { i, k ->
+                log(linkedMapOf("what" to "pin", "ok" to (v.pick == i), "src" to k.pin.src, "hasId" to (k.pin.id != null), "straight" to EvStations.haversineKm(r.lat, r.lon, k.pin.lat, k.pin.lon).times(1000).toInt(),
+                    "route" to k.route?.len?.let { Math.round(it).toInt() }, "maps" to r.maps.remainM, "sig" to (if (v.pick == i) v.sig.joinToString(",") else null), "fp" to (k.route?.let { stepsMatch(it.gsteps, r.maps.tail) }),
+                    "why" to if (k.route == null) "no_route" else if (v.pick == i) v.why else if (v.why == "ambiguous" || v.why == "incomplete") v.why else "no_fit", "cut" to if (v.pick == i) v.cut else null))
             }
-            start(c.lat, c.lon, if (c in fromScreen) "screen" else "learned", now, c.label)
-            learned = c
+            val pick = v.pick
+            if (pick == null) return if (v.why == "ambiguous" || v.why == "incomplete") finish(r, v.why, now) else nextStage(r, now)
+            var pin = r.cands[pick].pin; var route = r.cands[pick].route!!
+            if (v.cut > 0) { route = cutRoute(route, r.maps.remainM.toDouble()); pin = pin.copy(lat = route.lat.last(), lon = route.lon.last(), id = null) }
+            accept(r, pin, route, now)
+        }
+
+        /**
+         * The hook pin is Maps' own destination, so the question is only which line: Google's when its length agrees, else Maps' own line
+         * when its remaining length (from the car's place on it) agrees, else a TomTom line that agrees. None agrees: the hook may be the
+         * wrong object, so the book / coordinates / Places matching takes over (the plan's sanity check).
+         */
+        private fun hookDone(r: Resolve, h: Hook, c: Cand, v: Verdict, now: Long) {
+            val rt = c.route
+            val agrees = v.pick != null && v.why == "ok"
+            val ml = h.line?.takeIf { it.size >= 2 && lenAgrees(it.len - progress(it, r.lat, r.lon).alongM, r.maps.remainM) }
+            val line = when { agrees && rt?.src != "tomtom" -> rt; ml != null -> ml; agrees -> rt; else -> null }
+            log(linkedMapOf("what" to "pin", "ok" to (line != null), "src" to "hook", "route" to rt?.len?.let { Math.round(it).toInt() }, "maps" to r.maps.remainM,
+                "mapsLine" to h.line?.let { Math.round(it.len).toInt() }, "pts" to h.line?.size, "walkMs" to h.ms, "nodes" to h.nodes,
+                "line" to line?.src, "why" to if (line != null) "ok" else if (rt == null) "no_route" else "no_fit"))
+            if (line == null) return nextStage(r, now)
+            accept(r, c.pin, line, now)
+        }
+
+        private fun accept(r: Resolve, pin: Pin, route: Route, now: Long) {
+            rs = null
+            start(pin.lat, pin.lon, pin.src, now, pin.label, r.key.ifEmpty { null }, pin) // no text: a later navinfo text is not a "change"
+            if (r.from != "hook") trip = r.key to pin // a hook-only trip has no text: nothing to learn as a name
+            this.route = route; routeId++; rescan = true; fetches = 1; lastFetchAt = now; tollFlip = r.tolls != baseNoTolls()
+            setStatus(Status.Found(r.key.ifEmpty { "ปลายทางของ Maps" }, when (pin.src) { "google", "hook" -> "google"; "tomtom" -> "tomtom"; else -> "saved" }), now)
         }
 
         private fun reset() {
             gen++; dest = null; route = null; rescan = false; seg = 0; started = false; goneAt = 0; offAt = 0; mismatchAt = 0; lenHidden = false
-            lenRefetches = 0; tollFlip = false; want = null; inFlight = false; lastFetchAt = 0; fails = 0; fetches = 0; learned = null; verified = false; lastMaps = null; reroutedAt = 0
+            lenRefetches = 0; tollFlip = false; want = null; inFlight = false; lastFetchAt = 0; fails = 0; fetches = 0; lastMaps = null; reroutedAt = 0
             draw(null)
         }
 
@@ -644,29 +830,32 @@ object RouteLine {
             if (next != js || nextJams != jamsJs) { js = next; jamsJs = nextJams; version++ }
         }
 
-        fun onFix(lat: Double, lon: Double, speedKmh: Double, bearing: Double, snap: NavState.Snap, now: Long, google: Google? = null) {
+        fun onFix(lat: Double, lon: Double, speedKmh: Double, bearing: Double, snap: NavState.Snap, now: Long, google: Google? = null, nav: NavInfo? = null, hook: Hook? = null) {
             learn(lat, lon, snap, now)
             arrival(snap, now)
             status?.let { if (it is Status.Found && now - statusAt >= FOUND_MS || it is Status.NotFound && now - statusAt >= NOT_FOUND_MS) setStatus(null, now) }
-            if (!snap.active) { mapsTried = false; dropGuesses(); setStatus(null, now) }
+            val navText = nav?.dest?.trim()?.takeIf { it.length >= 2 }
+            // plan 060: the course only while moving (parked = held / stale), so the route starts the way the car drives
+            val hdg = if (speedKmh > OFF_KMH && bearing.isFinite()) Math.round(bearing).toInt().mod(360) else null
+            lastSecs = TurnText.parseSub(snap.sub)?.first ?: lastSecs
+            clock = now
+            val hk = hook?.takeIf { it !== usedHook && snap.active && TurnText.parseSub(snap.sub) != null }
+            // plan 116 C3: Maps' own destination arrived after this trip was matched by text: it wins unless it is the same place. A destination
+            // the app itself gave Maps (⌂, voice, phone: no pin) is never moved by it (a hook can be from an abandoned preview).
+            if (hk != null && mapsTried && (dest == null || dest?.pin != null)) {
+                val u = usedHook // the point already looked at (its check may still be running)
+                if (dest?.let { d -> dist(d.lat, d.lon, hk.lat, hk.lon) <= SAME_PLACE_M } == true || u != null && dist(u.lat, u.lon, hk.lat, hk.lon) <= SAME_PLACE_M) usedHook = hk // a new line to the same place
+                else { log(linkedMapOf("what" to "dest_changed", "why" to "hook", "from" to dest?.why)); if (dest != null) clear("dest_changed"); dropGuesses(); mapsTried = false }
+            } else if (hk != null && dest != null && dest?.pin == null) usedHook = hk
+            if (!snap.active) { mapsTried = false; noNameLogged = false; navKey = null; usedHook = null; dropGuesses(); setStatus(null, now) }
             else if (dest != null) mapsTried = true
-            else if (!mapsTried) TurnText.parseSub(snap.sub)?.second?.let { remain -> // a trip started inside Maps
-                mapsTried = true
-                val saved = places()
-                val name = screenName?.takeIf { now - screenAt <= SCREEN_MS }
-                screenName = null // one navigation per reading
-                tripName = name
-                // car 2026-12-12 11:02: Maps' "บ้าน" matched saved "ร้านบ้านตัวอย่าง …" and "… หมู่บ้าน…" by substring; home is the Home button's point
-                val byName = name?.let { n -> if (isHomeLabel(n)) home() else saved.firstOrNull { !isBareLabel(n) && sameName(it.label, n) } }
-                byName?.let { named += it }
-                // km-only saved-place guesses only when the trip has no name at all (plan 039)
-                queue += listOfNotNull(byName) + if (name == null) candidates(saved, lat, lon, remain) else emptyList()
-                log(linkedMapOf("what" to "cands", "n" to queue.size, "maps" to remain, "labels" to queue.map { it.label }, "screen" to name, "byName" to byName?.label))
-                if (name != null && byName == null && hasNet()) {
-                    geoWait = true; setStatus(Status.Searching(1, 3, name), now)
-                    geocode(GeoReq(name, geoQuery(name), lat, lon, remain, geoGen))
-                }
-                else nextCandidate(now)
+            else if (!mapsTried && rs == null) {
+                // a trip started inside Maps: the key is navinfo's text, else the directions screen / voice reading, else (our Maps build) no text
+                // but Maps' own destination. Nothing is spent before this.
+                val key = navText?.let { it to "navinfo" } ?: fresh(now)?.let { it.key to it.from } ?: hk?.let { "" to "hook" }
+                if (key == null) {
+                    if (!noNameLogged) { noNameLogged = true; setStatus(Status.NotFound("no_name"), now); log(linkedMapOf("what" to "end", "why" to "no_name")) }
+                } else if (TurnText.parseSub(snap.sub) != null) { mapsTried = true; resolveStart(key.first, key.second, lat, lon, hdg, snap, nav, now, hk) }
             }
             val d = dest ?: return
             // also covers a tap made while the gauge map was off: a destination older than 3 min is never tied to a later trip
@@ -683,19 +872,21 @@ object RouteLine {
             val rerouting = snap.rerouting
             val rerouted = rerouting || snap.reroutedAt > maxOf(reroutedAt, d.setAt)
             if (rerouted) reroutedAt = maxOf(reroutedAt, snap.reroutedAt, if (rerouting) now else 0)
-            val nameChanged = d.label != null && screenName?.let { now - screenAt <= SCREEN_MS && !sameName(it, d.label) } == true
+            // F7: navinfo is the navigation that really runs: a text that differs from the previous navinfo text, or from the key this trip resolved, is a new destination.
+            // Without navinfo: a new valid reading that is not the trip's key or one of its pin's names (screen readings are not trusted past the first match).
+            val navChanged = navText != null && (navKey != null && !keysAgree(navText, navKey!!) || navKey == null && d.key != null && !keysAgree(navText, d.key))
+            val screenChanged = navText == null && d.key != null && fresh(now)?.takeIf { it.at > d.setAt }?.let { r -> !keysAgree(r.key, d.key) && norm(r.key) !in (d.pin?.names ?: emptySet()) } == true
+            if (navText != null) navKey = navText
             val lastMapsBefore = lastMaps
             val jumped = now - reroutedAt > REROUTE_QUIET_MS && destJumped(lastMapsBefore, maps)
             if (maps != null) lastMaps = maps
-            if (nameChanged || jumped) {
-                log(linkedMapOf("what" to "dest_changed", "why" to if (nameChanged) "screen" else "jump", "from" to (d.label ?: d.why), "maps" to maps, "prev" to lastMapsBefore))
+            if (navChanged || screenChanged || jumped) {
+                log(linkedMapOf("what" to "dest_changed", "why" to if (navChanged) "navinfo" else if (screenChanged) "screen" else "jump", "from" to d.why, "maps" to maps, "prev" to lastMapsBefore))
                 clear("dest_changed")
                 mapsTried = false; dropGuesses()
                 return
             }
             if (rerouted) want = "reroute"
-            // plan 060: the course only while moving (parked = held / stale), so TomTom starts the route the way the car drives
-            val hdg = if (speedKmh > OFF_KMH && bearing.isFinite()) Math.round(bearing).toInt().mod(360) else null
             val r = route
             if (r == null) { setJunction(null); if (!rerouting) tryFetch(d, lat, lon, hdg, maps, want ?: "start", now); return }
 
@@ -706,20 +897,6 @@ object RouteLine {
             if (offAt != 0L && now - offAt >= OFF_MS && want == null) { want = "off"; log(linkedMapOf("what" to "off", "d" to p.offM.toInt(), "s" to (now - offAt) / 1000)) }
 
             val remain = r.len - p.alongM
-            val guess = learned
-            if (guess != null && !verified) {
-                setJunction(null)
-                if (maps == null) return // nothing to check the guess against yet: draw nothing
-                verified = if (guess in named) lengthOk(remain, maps) else learnedOk(remain, maps)
-                log(linkedMapOf("what" to "learned", "ok" to verified, "label" to guess.label, "named" to (guess in named), "route" to remain.toInt(), "maps" to maps))
-                if (!verified && !tollFlip) { // the guess may be right with Maps avoiding tolls (or not): one fetch the other way first
-                    tollFlip = true; route = null; lastFetchAt = 0
-                    log(linkedMapOf("what" to "toll_retry", "label" to guess.label, "tolls" to !(baseNoTolls() xor tollFlip)))
-                    return
-                }
-                if (!verified) return nextCandidate(now)
-                if (guess != foundFor) { foundFor = guess; setStatus(Status.Found(guess.label, when (guess) { in fromGoogle -> "google"; in fromScreen -> "tomtom"; else -> "saved" }), now) }
-            }
             val ok = lengthOk(remain, maps)
             lenHidden = !ok
             if (ok) mismatchAt = 0L else {
@@ -745,27 +922,37 @@ object RouteLine {
             lastFetchAt = now
             if (!hasNet()) { fails++; log(linkedMapOf("what" to "fetch", "ok" to false, "err" to "no_net", "why" to why)); return }
             inFlight = true; fetches++
-            fetch(Req(lat, lon, d.lat, d.lon, maps, why, gen, hdg, baseNoTolls() xor tollFlip))
+            fetch(Req(lat, lon, d.lat, d.lon, maps, why, gen, hdg, baseNoTolls() xor tollFlip, d.pin?.id, lastSecs?.let { (it + 30) / 60 }))
         }
 
         /** Fetch result, on the main thread. [r] null = failed with [err]. */
         fun onResult(q: Req, r: Route?, err: String?, ms: Long) {
+            if (q.cand >= 0) return onCand(q, r, err, ms, clock)
             if (q.gen != gen) return
             inFlight = false
             if (r == null) { fails++; log(linkedMapOf("what" to "fetch", "ok" to false, "err" to err, "why" to q.why, "ms" to ms)); return }
+            // a pin found by matching is checked again on every new line (plan 035): a route that no longer agrees with Maps within the
+            // near-miss tolerance max(400 m, 5 %) means it was the wrong place, so no line rather than a wrong one. The hook pin is Maps' own.
+            val pin = dest?.pin
+            if (pin != null && pin.src != "hook" && r.src != "tomtom" && q.len != null && abs(r.len - q.len) > max(400.0, 0.05 * q.len)) { // a TomTom length is no evidence (one Google timeout)
+                log(linkedMapOf("what" to "pin", "ok" to false, "src" to pin.src, "hasId" to (pin.id != null), "route" to r.len.toInt(), "maps" to q.len, "why" to "recheck"))
+                trip = null; setStatus(Status.NotFound("recheck"), clock)
+                return clear("recheck")
+            }
             fails = 0; route = r; routeId++; setJunction(null)
-            if (learned != null) verified = false // every new line for a guess is checked again: a wrong guess drifts away after the first turn
             rescan = true; want = null; offAt = 0; mismatchAt = 0; pushedAlong = Double.NaN
-            log(linkedMapOf("what" to "fetch", "ok" to true, "pts" to r.size, "len" to r.len.toInt(), "maps" to q.len, "ms" to ms, "why" to q.why, "hdg" to q.hdg, "noTolls" to q.noTolls, "traffic" to r.jams.size, "delay" to r.jams.sumOf { it.delayS }))
+            log(linkedMapOf("what" to "fetch", "ok" to true, "pts" to r.size, "len" to r.len.toInt(), "maps" to q.len, "ms" to ms, "why" to q.why, "hdg" to q.hdg, "noTolls" to q.noTolls, "traffic" to r.jams.size, "delay" to r.jams.sumOf { it.delayS },
+                "src" to r.src, "gerr" to r.gerr, "rerr" to r.rerr, "hasId" to (q.toId != null)))
         }
     }
+
 
     // ---- Android side ----
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var app: Context? = null
     private val core = Core(::startFetch, { app?.let(EvStations::hasNetwork) ?: true }, ::log,
-        { app?.let(Prefs::places) ?: emptyList() }, { p -> app?.let { Prefs.setPlaces(it, mergePlace(Prefs.places(it), p)) } }, ::startGeocode, { noTolls }, { homePlace(app?.let(Prefs::home)) })
+        { app?.let(Prefs::places) ?: emptyList() }, { p -> app?.let { Prefs.setPlaces(it, mergePin(Prefs.places(it), p)) } }, ::startGeocode, { noTolls })
 
     val version get() = core.version
     val js get() = core.js
@@ -775,6 +962,7 @@ object RouteLine {
     val junctionJs get() = core.junctionJs
     val junctionKey get() = core.junctionKey
     val tag get() = core.tag
+    val src get() = core.src
     val limitKmh get() = core.limitKmh
     val statusVersion get() = core.statusVersion
     val searchJs get() = searchArgs(if (Edition.PUBLIC) null else core.status) // public: no Worker geocode, so no search card
@@ -799,15 +987,18 @@ object RouteLine {
     fun onFix(c: Context, lat: Double, lon: Double, speedKmh: Double, bearing: Double, snap: NavState.Snap) =
         guard {
             app = c.applicationContext; lastFix = doubleArrayOf(lat, lon)
-            try { core.onFix(lat, lon, speedKmh, bearing, snap, System.currentTimeMillis(), NavState.google(snap)) }
+            try { core.onFix(lat, lon, speedKmh, bearing, snap, System.currentTimeMillis(), NavState.google(snap), NavState.info(), NavState.hook()) }
             catch (t: Throwable) { core.setJunction(null); throw t } // plan 107: a failed fix never leaves the last junction picture up
         }
 
     /** Main thread; returns the fix unchanged on any error. */
     fun drawPos(lat: Double, lon: Double): DoubleArray = try { core.drawPos(lat, lon) } catch (_: Throwable) { doubleArrayOf(lat, lon) }
 
-    /** From LauncherTapService (main thread): the destination name on Maps' directions screen. */
-    fun onScreenName(c: Context, name: String) = guard { app = c.applicationContext; core.onScreenName(name, System.currentTimeMillis()) }
+    /** From LauncherTapService (main thread): Maps' directions screen as one snapshot. */
+    fun onDirections(c: Context, d: LauncherTap.Directions) = guard { app = c.applicationContext; core.onDirections(d, System.currentTimeMillis()) }
+
+    /** From VoiceTools (main thread): a destination name with no screen. */
+    fun onName(c: Context, name: String) = guard { app = c.applicationContext; core.onName(name, System.currentTimeMillis()) }
 
     /** From MapSpikeService.onDestroy (main thread). */
     fun onMapStop() = guard { noTolls = false; core.onMapStop(System.currentTimeMillis()) }
@@ -857,7 +1048,7 @@ object RouteLine {
     private fun startFetch(q: Req) {
         val t0 = System.currentTimeMillis()
         Thread {
-            var (body, err) = workerGet("/route", "from=${f5(q.fromLat)},${f5(q.fromLon)}&to=${f5(q.toLat)},${f5(q.toLon)}" + (q.len?.let { "&len=$it" } ?: "") + (q.hdg?.let { "&hdg=$it" } ?: "") + (if (q.noTolls) "&avoid=toll" else ""))
+            var (body, err) = workerGet("/route", "from=${f5(q.fromLat)},${f5(q.fromLon)}&to=${f5(q.toLat)},${f5(q.toLon)}" + (q.len?.let { "&len=$it" } ?: "") + (q.min?.let { "&min=$it" } ?: "") + (q.toId?.let { "&to_id=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: "") + (q.hdg?.let { "&hdg=$it" } ?: "") + (if (q.noTolls) "&avoid=toll" else ""))
             val r = try { body?.let(::parse) } catch (t: Throwable) { err = t.javaClass.simpleName; null }
             main.post { guard { core.onResult(q, r, err ?: "no points", System.currentTimeMillis() - t0) } }
         }.start()
@@ -868,10 +1059,8 @@ object RouteLine {
         Thread {
             val (body, err) = workerGet("/geocode", "q=${java.net.URLEncoder.encode(q.q, "UTF-8")}&near=${f5(q.lat)},${f5(q.lon)}&km=${q.remain}")
             val hits = body?.let(::parseGeoHits) ?: emptyList()
-            val found = hits.map { Place(q.name, it.lat, it.lon) }
-            val strong = found.filterIndexed { i, _ -> hits[i].score >= NAMED_SCORE }.toSet()
-            val google = found.filterIndexed { i, _ -> hits[i].kind == "google" }.toSet()
-            main.post { guard { val now = System.currentTimeMillis(); core.onGeocode(q, found, err, now - t0, now, strong, google) } }
+            val (gerr, gused) = body?.let(::parseGeoMeta) ?: (null to 0)
+            main.post { guard { val now = System.currentTimeMillis(); core.onGeocode(q, hits, err, now - t0, now, gerr, gused) } }
         }.start()
     }
 

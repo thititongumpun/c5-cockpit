@@ -43,9 +43,23 @@ object NavState {
     fun google(s: Snap = current, now: Long = System.currentTimeMillis()): RouteLine.Google? =
         man?.takeIf { s.active && it.iconHash == s.iconHash && it.text == s.text && now - it.at in 0..GOOGLE_MAX_AGE_MS }?.g
 
+    /** Plan 116: navinfo's destination text (the navigation that really runs) and its last two step lengths; stale after [RouteLine.NAV_MS], gone with the notification. */
+    private class Nav(val info: RouteLine.NavInfo, val at: Long)
+    @Volatile private var nav: Nav? = null
+    fun setInfo(dest: String?, tail: List<Long>?, now: Long = System.currentTimeMillis()) { nav = if (dest == null && tail == null) null else Nav(RouteLine.NavInfo(dest, tail), now) }
+    fun info(now: Long = System.currentTimeMillis()): RouteLine.NavInfo? = nav?.takeIf { now - it.at in 0..RouteLine.NAV_MS }?.info
+
+    /** Plan 116 C3: Maps' own destination from our Maps build (GuideDest sends it once per destination, often before Start); gone with the
+     *  notification, and never older than [RouteLine.SCREEN_MS] (a preview that was never started must not pin a later trip). */
+    private class HookAt(val h: RouteLine.Hook, val at: Long)
+    @Volatile private var hook: HookAt? = null
+    fun setHook(h: RouteLine.Hook, now: Long = System.currentTimeMillis()) { hook = HookAt(h, now) }
+    fun hook(now: Long = System.currentTimeMillis()): RouteLine.Hook? = hook?.takeIf { now - it.at in 0..RouteLine.SCREEN_MS }?.h
+
     /** Clears only if [key] is the notification currently shown. */
     @Synchronized fun clear(key: String) {
         if (current.key != key) return
+        nav = null; hook = null
         current = Snap(); listeners.forEach { it() }
     }
 }

@@ -111,20 +111,46 @@ class LauncherTapTest {
         NavState.clear("k")
     }
 
-    @Test fun routesProbeGate() {
-        fun due(inMaps: Boolean = true, nav: Boolean = false, dest: Boolean = true, changed: Boolean = true, last: Long = 0, now: Long = 10_000, n: Int = 0) =
-            LauncherTap.routesProbeDue(inMaps, nav, dest, changed, last, now, n)
-        assertTrue(due())
-        assertFalse(due(inMaps = false)); assertFalse(due(nav = true)); assertFalse(due(dest = false)); assertFalse(due(changed = false))
-        assertFalse(due(last = 9_000, n = 1)) // < 3 s since the last row
-        assertTrue(due(last = 6_000, n = 1))
-        assertFalse(due(n = 15)) // cap per run
+    // ---- plan 116 F1: the directions screen read as one snapshot (text fixtures, placeholders only) ----
+    private fun n(text: String? = null, desc: String? = null, cls: String = "TextView", checked: Boolean = false) = LauncherTap.Node(null, text, desc, cls, checked)
+    private val ME = n("ตำแหน่งของคุณ", "ตำแหน่งเริ่มต้น, ตำแหน่งของคุณ")
+    private fun dest(t: String) = n(t, "จุดหมาย, $t")
+    private val START = n("เริ่ม", "เริ่ม", "Button")
+    private fun loaded(vararg extra: LauncherTap.Node) = listOf(ME, dest("บ้าน (12 ซอยตัวอย่าง 3)"), START,
+        n(desc = "โหมดขับรถ: 6 นาที", cls = "LinearLayout"), n(desc = "โหมดเดินเท้า: 15 นาที", cls = "LinearLayout"),
+        n("6 นาที"), n("(1.7 กม.)"), n(desc = "เลือกเส้นทาง 6 นาที โดยใช้ถนน ถนนตัวอย่าง และ ซอยตัวอย่าง 3")) + extra
+
+    @Test fun directions_loading_isNotAReading() {
+        val d = LauncherTap.parseDirections(listOf(ME, dest("บ้าน"), n("กำลังค้นหาเส้นทางที่ดีที่สุด...")))
+        assertEquals("บ้าน", d.dest); assertFalse(d.loaded); assertFalse(d.isTrip)
     }
 
-    @Test fun routeCardHits() {
-        assertTrue(LauncherTap.isRouteHit("45 นาที")); assertTrue(LauncherTap.isRouteHit("฿60")); assertTrue(LauncherTap.isRouteHit("มีค่าผ่านทาง"))
-        assertTrue(LauncherTap.isRouteHit("Toll road")); assertTrue(LauncherTap.isRouteHit("12 กม."))
-        assertFalse(LauncherTap.isRouteHit("แชร์")); assertFalse(LauncherTap.isRouteHit(null))
+    @Test fun directions_loaded_readsEverything() {
+        val d = LauncherTap.parseDirections(loaded())
+        assertTrue(d.isTrip)
+        assertEquals("บ้าน (12 ซอยตัวอย่าง 3)", d.dest)
+        assertEquals(1700, d.km); assertEquals(6, d.min); assertEquals(15, d.walkMin)
+        assertEquals(listOf("ถนนตัวอย่าง", "ซอยตัวอย่าง 3"), d.via)
     }
 
+    @Test fun directions_originNotTheCar_isNotAReading() {
+        val d = LauncherTap.parseDirections(listOf(n("บ้าน (12 ซอยตัวอย่าง 3)", "ตำแหน่งเริ่มต้น, บ้าน (12 ซอยตัวอย่าง 3)"), dest("ตลาดตัวอย่าง"), START, n("(3.4 กม.)")))
+        assertFalse(d.isTrip)
+    }
+
+    @Test fun directions_destIsYourLocation_isNotAReading() {
+        assertFalse(LauncherTap.parseDirections(listOf(ME, dest("ตำแหน่งของคุณ"), START, n("(1.7 กม.)"))).isTrip)
+    }
+
+    @Test fun directions_stepCount_andTollSwitch() {
+        val d = LauncherTap.parseDirections(loaded(n(desc = "แสดงเส้นทางโดยใช้ภาพ Street View สำหรับขั้นตอนที่ 18 จาก 18", cls = "ImageView"),
+            n(desc = "เลี่ยงค่าผ่านทาง", cls = "CompoundButton", checked = true)))
+        assertEquals(18, d.steps); assertEquals(true, d.avoidTolls)
+        assertEquals(null, LauncherTap.parseDirections(loaded()).avoidTolls)
+    }
+
+    @Test fun directions_minutesFallBackToTheTimeBesideTheKm() {
+        val d = LauncherTap.parseDirections(listOf(ME, dest("ตลาดตัวอย่าง"), START, n("8 นาที"), n("(3.4 กม.)")))
+        assertEquals(8, d.min); assertEquals(3400, d.km); assertTrue(d.via.isEmpty())
+    }
 }

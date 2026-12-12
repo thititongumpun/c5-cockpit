@@ -84,4 +84,26 @@ class MapsGuideTest {
         assertEquals(null, MapsGuide.google(MapsGuide.steps(info(start))))
         assertEquals(null, MapsGuide.roadName(byteArrayOf(0x08, 0x01)))
     }
+
+    // ---- plan 116 C3: the destination and line from GuideDest (our Maps build) ----
+
+    private fun a(lon: Double) = Math.round(((lon + 180) / 360 - 0.5) * 1073741824.0).toInt()
+    private fun b(lat: Double) = Math.round(Math.log(Math.tan(Math.PI / 4 + Math.toRadians(lat) / 2)) / (2 * Math.PI) * 1073741824.0).toInt()
+
+    @Test fun hook_readsThePointAndDecodesMapsLine() {
+        val line = intArrayOf(a(100.50), b(13.80), a(100.51), b(13.805), a(100.52), b(13.81))
+        val h = MapsGuide.hookOf(13.81, 100.52, line, 42, 300)!!
+        assertEquals(13.81, h.lat, 1e-9); assertEquals(100.52, h.lon, 1e-9); assertEquals(42L, h.ms); assertEquals(300, h.nodes)
+        val r = h.line!!
+        assertEquals(3, r.size); assertEquals("maps", r.src)
+        assertEquals(13.80, r.lat[0], 1e-5); assertEquals(100.50, r.lon[0], 1e-5); assertEquals(13.81, r.lat[2], 1e-5); assertEquals(100.52, r.lon[2], 1e-5)
+    }
+
+    @Test fun hook_rejectsWhatIsNotAThaiPoint_andDropsABadLine() {
+        assertEquals(null, MapsGuide.hookOf(48.85, 2.35, null, 1, 1))              // not Thailand
+        assertEquals(null, MapsGuide.hookOf(Double.NaN, 100.5, null, 1, 1))
+        assertEquals(null, MapsGuide.hookOf(13.81, 100.52, intArrayOf(1, 2, 3), 1, 1)!!.line) // odd length
+        assertEquals(null, MapsGuide.hookOf(13.81, 100.52, intArrayOf(a(2.35), b(48.85), a(100.5), b(13.8)), 1, 1)!!.line) // a point outside Thailand
+        assertEquals(null, MapsGuide.hookOf(13.81, 100.52, IntArray(2 * 2001) { if (it % 2 == 0) a(100.5) else b(13.8) }, 1, 1)!!.line) // too long
+    }
 }
