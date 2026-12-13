@@ -16,6 +16,7 @@ import java.io.File
 class MapsGuide : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.hasExtra("dest_lat")) onHook(c, i) // plan 116 C2/C3: GuideDest's broadcast, no navinfo in it
+        i.getByteArrayExtra("navstate")?.let { return onNavState(c, it) } // plan 117: Maps Automotive's cluster navigation state
         val b = i.getByteArrayExtra("navinfo") ?: return
         if (b.size > MAX_BYTES) return log(c, linkedMapOf("what" to "too_big", "len" to b.size))
         save(c, b)
@@ -34,6 +35,11 @@ class MapsGuide : BroadcastReceiver() {
     }
 
     private fun log(c: Context, f: Map<String, Any?>) = ProbeLog.post(c, "guide", f)
+
+    private fun onNavState(c: Context, b: ByteArray) {
+        if (b.size > MAX_BYTES) return log(c, linkedMapOf("what" to "too_big", "len" to b.size))
+        log(c, linkedMapOf("what" to "navstate", "len" to b.size, "dump" to dump(b), "b64" to Base64.encodeToString(b, Base64.NO_WRAP).take(B64_MAX)))
+    }
 
     private fun onHook(c: Context, i: Intent) {
         val h = hookOf(i.getDoubleExtra("dest_lat", Double.NaN), i.getDoubleExtra("dest_lon", Double.NaN), i.getIntArrayExtra("line"), i.getLongExtra("walk_ms", -1), i.getIntExtra("walk_nodes", -1))

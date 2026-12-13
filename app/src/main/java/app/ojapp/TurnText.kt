@@ -20,6 +20,10 @@ object TurnText {
         return Math.round(v * when (m.groupValues[2]) { "ม." -> 1.0; "กม." -> 1000.0; "ฟุต" -> 0.3048; else -> 1609.344 }).toInt()
     }
 
+    /** Plan 117: after guidance Maps Automotive keeps its navigation notification up as "อยู่ในโหมดขับรถของ Google Maps"
+     *  (no distance, no text, no sub text; car 2026-12-13): that is not a trip. */
+    fun drivingModeOnly(title: String?, text: String?, sub: String?) = distanceMeters(title) == null && text.isNullOrBlank() && sub.isNullOrBlank()
+
     /** "36 นาที · 14 กม. · จะมาถึง 17:01 น." -> (remainSec 2160, remainDist 14000); null when unparsable. */
     fun parseSub(sub: String?): Pair<Int, Int>? {
         val p = sub?.split(" · ") ?: return null

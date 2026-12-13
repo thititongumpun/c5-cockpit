@@ -93,14 +93,13 @@ class NotifProbeService : NotificationListenerService() {
             try { append(describe(sbn, event, ih)) } catch (_: Throwable) {} // a failed log write must not freeze the HUD
             if (sbn.packageName in mapsPkgs) {
                 val nav = sbn.notification.category == Notification.CATEGORY_NAVIGATION
-                if (event == "removed" || !nav) NavState.clear(sbn.key) else {
-                    val e = sbn.notification.extras
-                    NavState.set(NavState.Snap(sbn.key,
-                        e?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-                        e?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
-                        e?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
-                        sbn.notification.getLargeIcon(), ih))
-                }
+                val e = sbn.notification.extras
+                val title = e?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+                val text = e?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+                val sub = e?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+                val idle = sbn.packageName == BatteryProvider.MAPS_AUTO && TurnText.drivingModeOnly(title, text, sub)
+                if (event == "removed" || !nav || idle) NavState.clear(sbn.key)
+                else NavState.set(NavState.Snap(sbn.key, title, text, sub, sbn.notification.getLargeIcon(), ih))
             }
         } catch (t: Throwable) {
             try { append("""{"time":${System.currentTimeMillis()},"event":"error","error":${ExtrasJson.quote(t.toString())}}""") } catch (_: Throwable) {}

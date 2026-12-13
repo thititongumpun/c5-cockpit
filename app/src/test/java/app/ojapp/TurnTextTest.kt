@@ -69,4 +69,10 @@ class TurnTextTest {
         assertEquals(15, TurnText.turnType("c16ba17e61b83e4a")); assertEquals(9, TurnText.turnType("13c05525a5f21c12"))
         assertEquals(4, TurnText.turnType("7b75d3cc03be1be0")); assertEquals(5, TurnText.turnType("e2d602b2aa47f964")); assertEquals(15, TurnText.turnType("ac5fe87620be57be"))
     }
+
+    @Test fun drivingModeOnly_isNotATrip() {
+        assertTrue(TurnText.drivingModeOnly("อยู่ในโหมดขับรถของ Google Maps", null, null))
+        assertFalse(TurnText.drivingModeOnly("1.8 กม.", "ถ. พิษณุโลก", "1 ชม. 56 นาที · 90 กม."))
+        assertFalse(TurnText.drivingModeOnly(null, "สยามพารากอน", null)) // phone Maps arrival frame
+    }
 }
