@@ -129,23 +129,25 @@ object RouteLine {
     }
 
     /** What the pill adds: the arrow after the current turn ([then]), the lanes of the current junction ([lanes]), the current step's maneuver ([cur]). */
-    class Guide(val then: String?, val lanes: Lanes?, val cur: String)
+    class Guide(val then: String?, val lanes: Lanes?, val cur: String, val at: Double)
 
     /**
      * Maps' current turn is at [alongM] + [mapsTurnM] on our line: the TomTom step nearest that point within max(40 m, 20 %),
      * then the following drawable step if it is <= 500 m after it (Maps shows "then" only for close pairs), and the
-     * lanes section that starts within 300 m before the current step (up to 30 m after it).
+     * lanes section that starts within 300 m before the current step (up to 30 m after it). [keepAt] = the step chosen last time: it stays
+     * while it still fits, because Maps' distance is rounded ("750 ม.") and the target wanders by half a rounding step (car 2026-12-13).
      */
-    fun guide(r: Route, alongM: Double, mapsTurnM: Int?): Guide? {
+    fun guide(r: Route, alongM: Double, mapsTurnM: Int?, keepAt: Double? = null): Guide? {
         if (mapsTurnM == null) return null
         val target = alongM + mapsTurnM
         val tol = max(40.0, 0.2 * mapsTurnM)
-        val i = r.steps.indices.filter { r.steps[it].at > alongM - 30 }.minByOrNull { abs(r.steps[it].at - target) } ?: return null
+        val live = r.steps.indices.filter { r.steps[it].at > alongM - 30 }
+        val i = live.firstOrNull { r.steps[it].at == keepAt && abs(keepAt - target) <= tol } ?: live.minByOrNull { abs(r.steps[it].at - target) } ?: return null
         val cur = r.steps[i]
         if (abs(cur.at - target) > tol) return null
         val then = r.steps.getOrNull(i + 1)?.takeIf { it.at - cur.at <= 500 }?.let { stepKind(it.m) }
         val lanes = r.lanes.filter { it.at >= cur.at - 300 && it.at <= cur.at + 30 }.minByOrNull { abs(it.at - cur.at) }
-        return Guide(then, lanes, cur.m)
+        return Guide(then, lanes, cur.m, cur.at)
     }
 
     // ---- plan 107: junction picture (pure, unit-tested) ----
@@ -597,7 +599,9 @@ object RouteLine {
         /** #107: the arrow after Maps' current turn and the junction's lanes ({"d":[…],"f":[…]}); null = nothing. */
         var thenKind: String? = null; private set
         var lanesJs: String? = null; private set
+        private var guideAt: Double? = null // the step [guide] chose last
         private fun setGuide(g: Guide?) {
+            guideAt = g?.at
             val t = g?.then
             val l = g?.lanes?.let { "{\"d\":[${it.dirs.joinToString(",") { d -> "\"$d\"" }}],\"f\":[${it.follow.sorted().joinToString(",")}]}" }
             if (t == thenKind && l == lanesJs) return
@@ -926,7 +930,7 @@ object RouteLine {
             if (!ok) draw(null)
             else {
                 val turnM = TurnText.distanceMeters(snap.title)
-                setGuide(guide(r, p.alongM, turnM)); setLimit(limitAt(r, p.alongM))
+                setGuide(guide(r, p.alongM, turnM, guideAt)); setLimit(limitAt(r, p.alongM))
                 app?.let { Incidents.tick(it, r, p.alongM, System.currentTimeMillis()) } // plan 109
                 // plan 107: never while a refetch is pending (reroute / off route / length mismatch = the line is suspect) or Maps is rerouting
                 setJunction(if (want != null || rerouting) null else junction(r, routeId, snap.key, p.alongM, turnM, google, if (moving) headingDiff(bearing, p.bearing) else null, snap.text))

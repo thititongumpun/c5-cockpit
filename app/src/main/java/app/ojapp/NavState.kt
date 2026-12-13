@@ -39,7 +39,10 @@ object NavState {
     private class Man(val g: RouteLine.Google, val iconHash: String?, val text: String?, val at: Long)
     @Volatile private var man: Man? = null
     const val GOOGLE_MAX_AGE_MS = 8_000L
-    fun setGoogle(g: RouteLine.Google?, now: Long = System.currentTimeMillis()) { val c = current; man = g?.let { Man(it, c.iconHash, c.text, now) } }
+    fun setGoogle(g: RouteLine.Google?, now: Long = System.currentTimeMillis()) { val c = current; googleAt = now; man = g?.let { Man(it, c.iconHash, c.text, now) } }
+    /** Our Maps build is sending its own steps (navinfo / navstate): then its "no next step" is the answer, not a gap to fill from TomTom. */
+    @Volatile private var googleAt = 0L
+    fun googleAlive(now: Long = System.currentTimeMillis()) = now - googleAt in 0..GOOGLE_MAX_AGE_MS
     fun google(s: Snap = current, now: Long = System.currentTimeMillis()): RouteLine.Google? =
         man?.takeIf { s.active && it.iconHash == s.iconHash && it.text == s.text && now - it.at in 0..GOOGLE_MAX_AGE_MS }?.g
 

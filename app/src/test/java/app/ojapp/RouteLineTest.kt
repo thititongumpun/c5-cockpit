@@ -56,6 +56,16 @@ class RouteLineTest {
         for (m in listOf("DEPART", "ARRIVE", "ARRIVE_LEFT", "WAYPOINT_REACHED", "NOPE")) assertNull(m, RouteLine.stepKind(m))
     }
 
+    @Test fun guide_keepsItsStep_whileMapsRoundedDistanceWanders() { // car 2026-12-13: two steps 23 m apart, the chip flipped every 2 s for 3 min
+        val rt = RouteLine.Route(r.lat, r.lon, emptyList(),
+            listOf(RouteLine.Step("BEAR_LEFT", 1000.0), RouteLine.Step("MERGE", 1023.0), RouteLine.Step("KEEP_RIGHT", 1400.0)), emptyList())
+        val a = RouteLine.guide(rt, 240.0, 750)!!            // target 990: the first step
+        assertEquals("BEAR_LEFT", a.cur)
+        assertEquals("BEAR_LEFT", RouteLine.guide(rt, 270.0, 750, a.at)!!.cur) // target 1020 is nearer the second; Maps still shows "750"
+        assertEquals("MERGE", RouteLine.guide(rt, 270.0, 750)!!.cur)           // with nothing kept: the nearest
+        assertEquals("MERGE", RouteLine.guide(rt, 1035.0, 5, a.at)!!.cur)      // the kept step is passed: the next one
+    }
+
     @Test fun guide_matchesMapsTurnToTheTomTomStep() {
         val rt = RouteLine.Route(r.lat, r.lon, emptyList(),
             listOf(RouteLine.Step("TURN_LEFT", 300.0), RouteLine.Step("KEEP_RIGHT", 600.0), RouteLine.Step("TURN_RIGHT", 1600.0)),

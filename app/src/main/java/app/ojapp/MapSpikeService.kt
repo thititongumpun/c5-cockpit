@@ -419,7 +419,9 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             // page may still be loading (setArrow undefined): retry on the next fix unless JS confirms
             w.evaluateJavascript("window.setArrow?(setArrow($js),1):0") { r -> if (r != "1" && web === w) sentArrowHash = "unset" }
         }
-        val then = snap?.let { NavState.thenKind(it) ?: RouteLine.thenKind } // Google's screen-read chip first, TomTom steps as fallback (#107)
+        // Google's chip first; TomTom steps only when our Maps build sends no steps of its own (#107; car 2026-12-13: Maps Automotive said
+        // "no next step" and the TomTom guess blinked a wrong chip for 3 min)
+        val then = snap?.let { NavState.thenKind(it) ?: RouteLine.thenKind.takeIf { !NavState.googleAlive() } }
         if (then != sentThen) {
             sentThen = then
             w.evaluateJavascript("window.setThen?(setThen(${then?.let(ExtrasJson::quote) ?: "null"}),1):0") { r -> if (r != "1" && web === w) sentThen = "unset" }
