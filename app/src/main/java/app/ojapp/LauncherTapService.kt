@@ -43,6 +43,22 @@ class LauncherTapService : AccessibilityService() {
         } catch (_: Throwable) {}
     }
 
+    /** Plan 117: Maps Automotive has no directions screen; its place card title is the destination name. A text-only reading like the voice name; nothing is tapped. */
+    private fun scanPlaceCard() {
+        try {
+            val root = rootInActiveWindow ?: return
+            if (root.packageName?.toString() != BatteryProvider.MAPS_AUTO) return
+            // by id: the title sits ~34 levels deep, beyond nodes()' depth 25 (emulator 2026-12-13)
+            val name = LauncherTap.placeCardName(root.findAccessibilityNodeInfosByViewId("${BatteryProvider.MAPS_AUTO}:id/place_details_title")
+                .map { LauncherTap.Node("place_details_title", it.text?.toString(), null, null) }) ?: return
+            if (name == lastPlace) return
+            lastPlace = name
+            navRow(linkedMapOf("what" to "place", "len" to name.length)) // no text: it may be an address
+            main.post { RouteLine.onName(this, name) }
+        } catch (_: Throwable) {}
+    }
+    private var lastPlace: String? = null
+
     @Volatile private var confirmScan = false // a look for Maps' leave-navigation dialog is already scheduled
     @Volatile private var thenScan = false
     private var lastThen: String? = null
@@ -184,6 +200,10 @@ class LauncherTapService : AccessibilityService() {
             if (!destScan && e.packageName?.toString() in LauncherTap.MAPS && !NavState.current.active) {
                 destScan = true
                 scan.postDelayed({ scanDirections(); destScan = false }, 1500) // at most one look per 1.5 s however many events Maps sends
+            }
+            if (!destScan && e.packageName?.toString() == BatteryProvider.MAPS_AUTO) {
+                destScan = true
+                scan.postDelayed({ scanPlaceCard(); destScan = false }, 1500)
             }
             // #107 probe: during navigation, one look per 2 s for Maps' "แล้ว" chip (log only)
             if (!thenScan && e.packageName?.toString() in LauncherTap.MAPS && NavState.current.active) {

@@ -1,7 +1,7 @@
 package app.ojapp
 
 object TurnText {
-    private val dist = Regex("""^\s*(\d+(?:\.\d+)?) (กม\.|ม\.)""")
+    private val dist = Regex("""^\s*(\d+(?:\.\d+)?) (กม\.|ม\.|ฟุต|ไมล์)""")
     private val dur = Regex("""^(?:(\d+) ชม\.)? ?(?:(\d+) นาที)?$""")
     private val prefixes = listOf("มุ่งสู่ ", "วิ่งตรงต่อไปบน ")
     private val icons = mapOf(
@@ -13,11 +13,11 @@ object TurnText {
         "950faa9640e04196" to 19, "df19b2561fb305f5" to 9, // U-turn (second drawing) / merge (like 13c0), unmapped in car logs 11-26 and 12-07
         "7a4f65bbc743f3ac" to 4) // exit left off a highway (ทางออก 2-09, car log 2026-11-23); exit right hash not seen yet
 
-    /** "250 ม." -> 250, "1.2 กม." -> 1200; anything else null. */
+    /** "250 ม." -> 250, "1.2 กม." -> 1200, "500 ฟุต" -> 152, "1 ไมล์" -> 1609; anything else null. */
     fun distanceMeters(s: String?): Int? {
         val m = s?.let { dist.find(it) } ?: return null
         val v = m.groupValues[1].toDouble()
-        return Math.round(if (m.groupValues[2] == "ม.") v else v * 1000).toInt()
+        return Math.round(v * when (m.groupValues[2]) { "ม." -> 1.0; "กม." -> 1000.0; "ฟุต" -> 0.3048; else -> 1609.344 }).toInt()
     }
 
     /** "36 นาที · 14 กม. · จะมาถึง 17:01 น." -> (remainSec 2160, remainDist 14000); null when unparsable. */

@@ -60,6 +60,9 @@ object LauncherTap {
     private val STEPS = Regex("""ขั้นตอนที่ \d+ จาก (\d+)""")
     private fun mins(h: String?, m: String) = (h?.toIntOrNull() ?: 0) * 60 + m.toInt()
 
+    /** Maps Automotive's place card (the card with Start): its title is the destination name (emulator 2026-12-13, id `place_details_title`). */
+    fun placeCardName(nodes: List<Node>): String? = nodes.firstOrNull { it.id == "place_details_title" }?.text?.trim()?.takeIf(String::isNotEmpty)
+
     fun parseDirections(nodes: List<Node>): Directions {
         fun descs(prefix: String) = nodes.firstNotNullOfOrNull { it.desc?.takeIf { d -> d.startsWith(prefix) }?.removePrefix(prefix)?.trim()?.takeIf(String::isNotEmpty) }
         val kmAt = nodes.indexOfFirst { it.text?.let { t -> KM.matchEntire(t.trim()) } != null }

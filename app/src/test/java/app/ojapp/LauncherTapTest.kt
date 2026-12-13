@@ -120,6 +120,13 @@ class LauncherTapTest {
         n(desc = "โหมดขับรถ: 6 นาที", cls = "LinearLayout"), n(desc = "โหมดเดินเท้า: 15 นาที", cls = "LinearLayout"),
         n("6 นาที"), n("(1.7 กม.)"), n(desc = "เลือกเส้นทาง 6 นาที โดยใช้ถนน ถนนตัวอย่าง และ ซอยตัวอย่าง 3")) + extra
 
+    @Test fun placeCard_titleIsTheName() {
+        val title = LauncherTap.Node("place_details_title", " ห้างตัวอย่าง ", null, "TextView")
+        assertEquals("ห้างตัวอย่าง", LauncherTap.placeCardName(listOf(n("34 นาที"), title, n("ศูนย์การค้า"))))
+        assertEquals(null, LauncherTap.placeCardName(listOf(n("34 นาที"), n("ศูนย์การค้า"))))
+        assertEquals(null, LauncherTap.placeCardName(listOf(LauncherTap.Node("place_details_title", " ", null, "TextView"))))
+    }
+
     @Test fun directions_loading_isNotAReading() {
         val d = LauncherTap.parseDirections(listOf(ME, dest("บ้าน"), n("กำลังค้นหาเส้นทางที่ดีที่สุด...")))
         assertEquals("บ้าน", d.dest); assertFalse(d.loaded); assertFalse(d.isTrip)

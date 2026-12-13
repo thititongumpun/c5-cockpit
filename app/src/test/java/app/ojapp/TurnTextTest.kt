@@ -36,11 +36,14 @@ class TurnTextTest {
         assertEquals(0, TurnText.distanceMeters("0 ม."))
         assertEquals(1200, TurnText.distanceMeters("1.2 กม.")) // km title format is from the plan, not seen in logs
         assertEquals(14000, TurnText.distanceMeters("14 กม."))
+        // Maps Automotive on the car (log 2026-12-13 12:18): feet and miles
+        assertEquals(0, TurnText.distanceMeters("0 ฟุต")); assertEquals(152, TurnText.distanceMeters("500 ฟุต")); assertEquals(4506, TurnText.distanceMeters("2.8 ไมล์"))
         assertNull(TurnText.distanceMeters("")); assertNull(TurnText.distanceMeters(null)); assertNull(TurnText.distanceMeters("abc"))
     }
     @Test fun sub() {
         assertEquals(2160 to 14000, TurnText.parseSub("36 นาที · 14 กม. · จะมาถึง 17:01 น."))
         assertEquals(300 to 950, TurnText.parseSub("5 นาที · 950 ม. · จะมาถึง 20:27 น."))
+        assertEquals(7920 to 160934, TurnText.parseSub("2 ชม. 12 นาที · 100 ไมล์ · จะมาถึง 14:32 น."))
         assertEquals(3900 to 1000, TurnText.parseSub("1 ชม. 5 นาที · 1.0 กม. · จะมาถึง 20:27 น."))
         assertNull(TurnText.parseSub("กำลังกำหนดเส้นทางใหม่...")); assertNull(TurnText.parseSub("")); assertNull(TurnText.parseSub(null))
     }
