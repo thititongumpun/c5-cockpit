@@ -16,9 +16,11 @@ import java.util.concurrent.TimeUnit
  * `soc` (dashboard percent) and `elapsed` (SystemClock.elapsedRealtime of the car read). No row = no reading; never a
  * guessed percent. Read-only, and only for that Maps package. Each query reads the car again (CarInfo 327682/44) unless
  * the last read is under 5 s old.
- * `content://app.ojapp.battery/ev` answers the charging stations C5 App already holds (`lat`, `lon`, `label`, `color`,
- * `dc`; nearest first, the AC / DC filter applied), for that build's badges on the map. No rows while the switch is off.
- * The short name and colour are chosen here, so the brand table changes with a C5 App update, not a Maps rebuild.
+ * `content://app.ojapp.battery/ev` answers the nationwide DC charger list C5 App already keeps for trip planning
+ * (`TripPlan.stations`, the community My Maps list compiled by Piyamate Wisanuvej): `lat`, `lon`, `label`, `color`, `dc`,
+ * nearest to the car first, for that build's badges on the map. No rows while the สถานีชาร์จ switch is off. TomTom's list
+ * stays on the driver's screen only (owner 2026-12-13). The short name and colour are chosen here, so the brand table
+ * changes with a C5 App update, not a Maps rebuild.
  * shortcut: CarInfo answers its last value, so `elapsed` is the time we asked, not the time the car reported it;
  * a car that stopped reporting is not detected. Upgrade when the event's own time is decoded (CarInfoBus.readPayload).
  */
@@ -35,12 +37,12 @@ class BatteryProvider : ContentProvider() {
         // Own colours and short names, no operator logos. First match wins: the brand starts with the key or has it as a word.
         private val BRANDS = listOf(
             Triple("pea", "PEA", 0x7b2d8e), Triple("volta", "PEA", 0x7b2d8e), Triple("mea", "MEA", 0xe65100),
-            Triple("ea anywhere", "EA", 0x00963f), Triple("elex", "EleX", 0xb8860b), Triple("ptt", "PTT", 0x1e4fa3),
+            Triple("ea", "EA", 0x00963f), Triple("elex", "EleX", 0xb8860b), Triple("ptt", "PTT", 0x1e4fa3),
             Triple("ev station", "PTT", 0x1e4fa3), Triple("evolt", "EVolt", 0x00897b), Triple("shell", "Shell", 0xc62828),
             Triple("sharge", "Sharge", 0x0097a7), Triple("rever", "Rever", 0x37474f), Triple("mg", "MG", 0x8e0000),
             Triple("igreen", "iGreen", 0x558b2f), Triple("i green", "iGreen", 0x558b2f), Triple("charge24", "C24", 0x5d4037),
             Triple("tesla", "Tesla", 0xb71c1c), Triple("gwm", "GWM", 0x424242), Triple("altervim", "Alter", 0x3949ab),
-            Triple("ginka", "Ginka", 0xad1457),
+            Triple("ginka", "Ginka", 0xad1457), Triple("galvanic", "Galv", 0x00695c), Triple("onecharge", "One", 0x4527a0),
         )
 
         /** Short name and opaque colour for a brand; an unknown brand keeps its first word (6 letters) in grey. */
@@ -50,11 +52,12 @@ class BatteryProvider : ContentProvider() {
             return brand.trim().split(Regex("\\s+")).first().take(6).ifEmpty { "EV" } to 0xff455a64.toInt()
         }
 
-        /** One row per station, nearest first: lat, lon, label (`PEA 120` for DC with a known power), colour, dc 0/1. */
-        fun evRows(stations: List<EvStation>): List<Array<Any>> = stations.sortedBy { it.distKm }.map {
-            val (name, color) = badge(it.brand)
-            arrayOf<Any>(it.lat, it.lon, if (it.dc && it.maxKw >= 1) "$name ${Math.round(it.maxKw)}" else name, color, if (it.dc) 1 else 0)
-        }
+        /** One row per station, nearest to the car first (list order with no fix): lat, lon, label (`PEA 120` with a known power), colour, dc 1. */
+        fun evRows(stations: List<TripPlan.Dc>, lat: Double?, lon: Double?): List<Array<Any>> =
+            (if (lat == null || lon == null) stations else stations.sortedBy { EvStations.haversineKm(lat, lon, it.lat, it.lon) }).map {
+                val (name, color) = badge(it.provider)
+                arrayOf<Any>(it.lat, it.lon, if (it.kw >= 1) "$name ${it.kw}" else name, color, 1)
+            }
 
         /** Debug builds only: `adb shell setprop debug.c5.soc 80` stands in for the car on the emulator. */
         fun parseDebug(s: String): Double? = s.trim().toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
@@ -72,11 +75,17 @@ class BatteryProvider : ContentProvider() {
         return out
     }
 
+    @Volatile private var dc: Pair<List<TripPlan.Dc>, Long>? = null
+
+    // Binder thread, so the first read may fetch the list from the Worker; the parsed list is kept for an hour.
     private fun ev(): Cursor {
         val out = MatrixCursor(arrayOf("lat", "lon", "label", "color", "dc"))
         val ctx = context ?: return out
         if (!allowed(callingPackage) || !Prefs.evStations(ctx)) return out
-        evRows(EvStations.filterStations(EvStations.snapshot.stations, Prefs.evFilter(ctx))).forEach(out::addRow)
+        val now = SystemClock.elapsedRealtime()
+        val list = dc?.takeIf { now - it.second < 3600_000L }?.first
+            ?: TripPlan.stations(ctx).also { if (it.isNotEmpty()) dc = it to now }
+        evRows(list, EvStations.liveLat, EvStations.liveLon).forEach(out::addRow)
         return out
     }
 
