@@ -112,5 +112,8 @@
             <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
             <meta-data android:name="android.accessibilityservice" android:resource="@xml/launcher_tap" />
         </service>
+        <!-- plan 117: the car's battery percent for the Maps Automotive build; read-only, caller checked in code -->
+        <provider android:name=".BatteryProvider" android:authorities="app.ojapp.battery" android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

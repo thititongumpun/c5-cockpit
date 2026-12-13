@@ -17,7 +17,9 @@ import java.io.File
 import java.security.MessageDigest
 
 class NotifProbeService : NotificationListenerService() {
-    private val mapsPkgs = LauncherTap.MAPS.toSet() // JaecooApp ships a patched Maps under app.morphe.*
+    // JaecooApp ships a patched Maps under app.morphe.*; Maps Automotive (plan 117) posts the same navigation notification.
+    // Not in LauncherTap.MAPS: the launcher's Maps choice and the screen reads stay with the phone Maps.
+    private val mapsPkgs = LauncherTap.MAPS.toSet() + BatteryProvider.MAPS_AUTO
     private val pkgs = mapsPkgs + setOf("com.waze", "com.astrob.turbodog")
     private var receiver: BroadcastReceiver? = null
     private val dir by lazy { File(getExternalFilesDir(null), "probe").also { File(it, "img").mkdirs() } }
