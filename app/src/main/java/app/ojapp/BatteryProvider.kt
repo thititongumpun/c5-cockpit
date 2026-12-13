@@ -16,6 +16,8 @@ import java.util.concurrent.TimeUnit
  * `soc` (dashboard percent) and `elapsed` (SystemClock.elapsedRealtime of the car read). No row = no reading; never a
  * guessed percent. Read-only, and only for that Maps package. Each query reads the car again (CarInfo 327682/44) unless
  * the last read is under 5 s old.
+ * `content://app.ojapp.battery/ev` answers the charging stations C5 App already holds (`lat`, `lon`, `brand`, `kw`,
+ * `dc`; nearest first, the AC / DC filter applied), for that build's badges on the map. No rows while the switch is off.
  * shortcut: CarInfo answers its last value, so `elapsed` is the time we asked, not the time the car reported it;
  * a car that stopped reporting is not detected. Upgrade when the event's own time is decoded (CarInfoBus.readPayload).
  */
@@ -38,9 +40,19 @@ class BatteryProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, sort: String?): Cursor {
+        if (uri.lastPathSegment == "ev") return ev()
         val out = MatrixCursor(arrayOf("soc", "elapsed"))
         if (!allowed(callingPackage)) return out
         read()?.let { out.addRow(arrayOf<Any>(it.first, it.second)) }
+        return out
+    }
+
+    private fun ev(): Cursor {
+        val out = MatrixCursor(arrayOf("lat", "lon", "brand", "kw", "dc"))
+        val ctx = context ?: return out
+        if (!allowed(callingPackage) || !Prefs.evStations(ctx)) return out
+        EvStations.filterStations(EvStations.snapshot.stations, Prefs.evFilter(ctx)).sortedBy { it.distKm }
+            .forEach { out.addRow(arrayOf<Any>(it.lat, it.lon, it.brand, it.maxKw, if (it.dc) 1 else 0)) }
         return out
     }
 
