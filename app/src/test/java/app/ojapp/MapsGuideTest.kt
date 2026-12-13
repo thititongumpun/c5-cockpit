@@ -66,7 +66,10 @@ class MapsGuideTest {
     @Test fun plan107_maneuverCodesAreOnlyTheProvenOnes() {
         assertEquals("sleft", MapsGuide.maneuverKind(5)); assertEquals("sright", MapsGuide.maneuverKind(6))
         assertEquals("left", MapsGuide.maneuverKind(7)); assertEquals("right", MapsGuide.maneuverKind(8)); assertEquals("straight", MapsGuide.maneuverKind(47))
-        for (c in listOf(null, 0L, 1L, 2L, 3L, 4L, 9L, 33L, 37L, 52L)) assertEquals(c.toString(), null, MapsGuide.maneuverKind(c)) // depart, roundabouts, destination, unproven
+        assertEquals("sleft", MapsGuide.maneuverKind(3)); assertEquals("sright", MapsGuide.maneuverKind(26)); assertEquals("left", MapsGuide.maneuverKind(9)); assertEquals("right", MapsGuide.maneuverKind(24))
+        for (c in listOf(null, 0L, 1L, 2L, 11L, 27L, 33L, 37L, 50L, 52L, 54L)) assertEquals(c.toString(), null, MapsGuide.maneuverKind(c)) // depart, U-turn, merge, roundabouts, destination
+        assertEquals("uturn", MapsGuide.navKind(12)); assertEquals("round", MapsGuide.navKind(33)); assertEquals("round", MapsGuide.navKind(56)); assertEquals("sleft", MapsGuide.navKind(13))
+        assertEquals(null, MapsGuide.navKind(54)); assertEquals(null, MapsGuide.navKind(52)); assertEquals("round", MapsGuide.navKind(54, exit = true))
     }
 
     @Test fun plan107_googleStepFromNavinfo() {

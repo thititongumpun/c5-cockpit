@@ -119,9 +119,21 @@ class MapsGuide : BroadcastReceiver() {
         /** One navinfo step (car dump 2026-11-30): 3.1 = metres from the previous maneuver (none on the start step), 10 = Maps' "แล้ว …" text. */
         data class Step(val m: Long?, val then: String?, val lanes: List<Pair<String, Boolean>> = emptyList(), val man: Long? = null, val road: String? = null)
 
-        /** Plan 107: maneuver codes read against Maps' own text in car dumps (5 เบี่ยงซ้ายเล็กน้อย, 6 เบี่ยงขวาเล็กน้อย, 7 เลี้ยวซ้าย, 8 เลี้ยวขวา,
-         *  47 ขับตรงไปตลอด) as the map.html arrow kinds. Every other code (keep / fork / ramp / U-turn / roundabout, 3 and 4 included) is unproven = null = no junction picture. */
-        fun maneuverKind(code: Long?): String? = when (code) { 5L -> "sleft"; 6L -> "sright"; 7L -> "left"; 8L -> "right"; 47L -> "straight"; else -> null }
+        /** Maps' maneuver numbers, the same in the phone navinfo and the Automotive cluster state. Table read from Maps Automotive 26.10's own
+         *  name switch (class `hha`, number = its key - 2) and it agrees with every car reading (5 เบี่ยงซ้ายเล็กน้อย, 6 เบี่ยงขวาเล็กน้อย, 7 เลี้ยวซ้าย,
+         *  8 เลี้ยวขวา, 13 เบี่ยงซ้ายเข้าทางลาด, 33 a roundabout, 47 ขับตรงไป, 52 the destination on the left, 54 a merge):
+         *  3/4 keep, 5/6 slight, 7/8 normal, 9/10 sharp, 11/12 U-turn, 13-18 on-ramp (slight, normal, sharp), 19/20 on-ramp U-turn, 21-24 off-ramp
+         *  (slight, normal), 25/26 fork, 29-46 and 55/56 roundabouts, 47 straight. No arrow for 1 depart, 2 name change, 27/28/54 merge, 48/49 ferry,
+         *  50-53 destination. */
+        fun kind(code: Long?): String? = when (code) {
+            3L, 5L, 13L, 21L, 25L -> "sleft"; 4L, 6L, 14L, 22L, 26L -> "sright"
+            7L, 9L, 15L, 17L, 23L -> "left"; 8L, 10L, 16L, 18L, 24L -> "right"
+            11L, 12L, 19L, 20L -> "uturn"; in 29L..46L, 55L, 56L -> "round"; 47L -> "straight"
+            else -> null
+        }
+
+        /** Plan 107: the current maneuver as a map.html arrow kind for the junction picture; a U-turn or a roundabout has no picture. */
+        fun maneuverKind(code: Long?): String? = kind(code)?.takeIf { it != "uturn" && it != "round" }
 
         /** The outgoing road of a step: the text part tagged {2:1, 3:1} inside its field 1 (car dump 2026-12-04: `1:{1:{1:{1:{1:"ถนน ตัวอย่าง" 2:1 3:1}}}}`). */
         fun roadName(b: ByteArray, depth: Int = 0): String? {
@@ -212,16 +224,8 @@ class MapsGuide : BroadcastReceiver() {
         private val NAV_SHAPES = mapOf(1L to "STRAIGHT", 2L to "SLIGHT_LEFT", 3L to "SLIGHT_RIGHT", 4L to "LEFT", 5L to "RIGHT",
             6L to "SHARP_LEFT", 7L to "SHARP_RIGHT", 8L to "U_TURN_LEFT", 9L to "U_TURN_RIGHT")
 
-        /** Maneuver types read against Maps' own cue text on the car: 6 เบี่ยงขวาเล็กน้อย, 8 เลี้ยวขวา, 13 เบี่ยงซ้ายเล็กน้อย เข้าสู่ทางลาด; 5 and 7 are their
-         *  left twins (7 only ever came with road names). A roundabout is the type that carries an exit number (33 on the car). Others (1, 4, 52, 54 seen) = null. */
-        fun navKind(type: Long?, exit: Boolean = false): String? = when {
-            exit -> "round"
-            type == 5L || type == 13L -> "sleft"
-            type == 6L -> "sright"
-            type == 7L -> "left"
-            type == 8L -> "right"
-            else -> null
-        }
+        /** The cluster state's maneuver as an arrow kind ([kind]); a roundabout also shows by its exit number. */
+        fun navKind(type: Long?, exit: Boolean = false): String? = if (exit) "round" else kind(type)
 
         /** Metres from the current maneuver to the next one (both distances are from the car). */
         private fun navGap(st: List<Step>): Long? {
