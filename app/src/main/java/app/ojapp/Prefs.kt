@@ -143,6 +143,9 @@ object Prefs {
     /** #34: EV charging stations on the gauge map and centre-screen list (default off) */
     fun evStations(c: Context) = p(c).getBoolean("evStations", false)
     fun setEvStations(c: Context, on: Boolean) = p(c).edit().putBoolean("evStations", on).apply()
+    /** Plan 117: nationwide DC badges on Maps Automotive; own switch, not the TomTom list above (owner 2026-12-13). Default on. */
+    fun evMapsBadges(c: Context) = p(c).getBoolean("evMapsBadges", true)
+    fun setEvMapsBadges(c: Context, on: Boolean) = p(c).edit().putBoolean("evMapsBadges", on).apply()
     /** #42: EV station filter (ALL / AC / DC), default ALL */
     fun evFilter(c: Context): EvFilter = EvFilter.fromName(p(c).getString("evFilter", null))
     fun setEvFilter(c: Context, f: EvFilter) = p(c).edit().putString("evFilter", f.name).apply()

@@ -178,6 +178,10 @@ internal fun MainActivity.evView() = screen {
                 NavBridge.poke()
             }, lp(232, 66))
         }, lp(-1, 66))
+        addView(line {
+            addView(Ui.text(context, "ป้ายสถานี DC บน Google Maps", 22f, p.ink), lp(0, -2, 1f))
+            addView(switch("ป้ายบนแผนที่", true, { Prefs.evMapsBadges(context) }) { on -> Prefs.setEvMapsBadges(context, on) }, lp(232, 66))
+        }, lp(-1, 66))
         addView(filterBar, lp(-1, 64, top = 8))
         addView(statusBar, lp(-1, -2, top = 8))
         addView(android.widget.ScrollView(context).apply { addView(rows) }, lp(-1, 0, 1f, top = 8)) // up to 30 rows scroll cleanly

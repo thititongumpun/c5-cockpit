@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * the last read is under 5 s old.
  * `content://app.ojapp.battery/ev` answers the nationwide DC charger list C5 App already keeps for trip planning
  * (`TripPlan.stations`, the community My Maps list compiled by Piyamate Wisanuvej): `lat`, `lon`, `label`, `color`, `dc`,
- * nearest to the car first, for that build's badges on the map. No rows while the สถานีชาร์จ switch is off. TomTom's list
+ * nearest to the car first, for that build's badges on the map. No rows while its own switch (`Prefs.evMapsBadges`, default on) is off. TomTom's list
  * stays on the driver's screen only (owner 2026-12-13). The short name and colour are chosen here, so the brand table
  * changes with a C5 App update, not a Maps rebuild.
  * shortcut: CarInfo answers its last value, so `elapsed` is the time we asked, not the time the car reported it;
@@ -84,7 +84,7 @@ class BatteryProvider : ContentProvider() {
         val out = MatrixCursor(arrayOf("lat", "lon", "label", "color", "dc"))
         val ctx = context ?: return out
         val ok = allowed(callingPackage)
-        val on = Prefs.evStations(ctx)
+        val on = Prefs.evMapsBadges(ctx)
         if (ok && on) {
             val now = SystemClock.elapsedRealtime()
             val list = dc?.takeIf { now - it.second < 3600_000L }?.first
