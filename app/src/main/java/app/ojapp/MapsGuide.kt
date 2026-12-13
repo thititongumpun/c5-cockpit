@@ -38,7 +38,18 @@ class MapsGuide : BroadcastReceiver() {
 
     private fun onNavState(c: Context, b: ByteArray) {
         if (b.size > MAX_BYTES) return log(c, linkedMapOf("what" to "too_big", "len" to b.size))
-        log(c, linkedMapOf("what" to "navstate", "len" to b.size, "dump" to dump(b), "b64" to Base64.encodeToString(b, Base64.NO_WRAP).take(B64_MAX)))
+        val st = runCatching { navSteps(b) }.getOrDefault(emptyList())
+        val then = navThen(st)
+        val lanes = lanesJs(st.take(1))
+        NavState.setThen(then)
+        NavState.setLanes(lanes)
+        NavState.setGoogle(navGoogle(st))
+        // the distances count down every second: a row only when the steps, the lanes or the next-step chip change
+        val key = "${st.map { it.man }}|$lanes|$then"
+        if (key == lastNav) return
+        lastNav = key
+        log(c, linkedMapOf("what" to "navstate", "len" to b.size, "then" to then, "lanes" to lanes, "dump" to dump(b),
+            "b64" to Base64.encodeToString(b, Base64.NO_WRAP).take(B64_MAX)))
     }
 
     private fun onHook(c: Context, i: Intent) {
@@ -63,6 +74,7 @@ class MapsGuide : BroadcastReceiver() {
     }
 
     companion object {
+        private var lastNav: String? = null
         const val MAX_BYTES = 32 * 1024
         const val MAX_LINE_PTS = 2000
 
@@ -176,6 +188,56 @@ class MapsGuide : BroadcastReceiver() {
                     (f.firstOrNull { it.first == 7 }?.second as? ByteArray)?.let { l -> lanes(l, man) }.orEmpty(),
                     man, (f.firstOrNull { it.first == 1 }?.second as? ByteArray)?.let { roadName(it) })
             }
+        }
+
+        /** Plan 117, Maps Automotive's cluster navigation state (car capture 2026-12-13 14:40-14:55, the shape of the public
+         *  NavigationStateProto): 1 = repeated step {1: {1: metres from the car} · 2: {1: maneuver type, 2: roundabout exit} ·
+         *  3: repeated lane {1: repeated direction {1: shape, 2: use this lane}} · 5: {2: cue text}}. The car sent the current
+         *  step and the next one. [Step.then] carries the step's own kind here (there is no "แล้ว" text). */
+        fun navSteps(b: ByteArray): List<Step> = fields(b).filter { it.first == 1 }.mapNotNull { (_, v) ->
+            val f = fields(v as? ByteArray ?: return@mapNotNull null)
+            fun msg(n: Int) = (f.firstOrNull { it.first == n }?.second as? ByteArray)?.let(::fields)
+            val man = msg(2)
+            val type = man?.firstOrNull { it.first == 1 }?.second as? Long
+            val lanes = f.filter { it.first == 3 }.mapNotNull { (_, lane) ->
+                val dirs = fields(lane as? ByteArray ?: return@mapNotNull null).filter { it.first == 1 }.mapNotNull { (_, d) -> (d as? ByteArray)?.let(::fields) }
+                val use = dirs.firstOrNull { d -> d.any { it.first == 2 && it.second == 1L } }
+                (NAV_SHAPES[(use ?: dirs.firstOrNull())?.firstOrNull { it.first == 1 }?.second as? Long] ?: "STRAIGHT") to (use != null)
+            }
+            Step(msg(1)?.firstOrNull { it.first == 1 }?.second as? Long, navKind(type, man?.any { it.first == 2 } == true), lanes, type,
+                (msg(5)?.firstOrNull { it.first == 2 }?.second as? ByteArray)?.toString(Charsets.UTF_8))
+        }
+
+        /** Lane shapes: 1 / 2 / 3 seen on the car (straight, slight left on a left ramp, slight right before a right turn); 4-9 from the public enum, unproven. */
+        private val NAV_SHAPES = mapOf(1L to "STRAIGHT", 2L to "SLIGHT_LEFT", 3L to "SLIGHT_RIGHT", 4L to "LEFT", 5L to "RIGHT",
+            6L to "SHARP_LEFT", 7L to "SHARP_RIGHT", 8L to "U_TURN_LEFT", 9L to "U_TURN_RIGHT")
+
+        /** Maneuver types read against Maps' own cue text on the car: 6 เบี่ยงขวาเล็กน้อย, 8 เลี้ยวขวา, 13 เบี่ยงซ้ายเล็กน้อย เข้าสู่ทางลาด; 5 and 7 are their
+         *  left twins (7 only ever came with road names). A roundabout is the type that carries an exit number (33 on the car). Others (1, 4, 52, 54 seen) = null. */
+        fun navKind(type: Long?, exit: Boolean = false): String? = when {
+            exit -> "round"
+            type == 5L || type == 13L -> "sleft"
+            type == 6L -> "sright"
+            type == 7L -> "left"
+            type == 8L -> "right"
+            else -> null
+        }
+
+        /** Metres from the current maneuver to the next one (both distances are from the car). */
+        private fun navGap(st: List<Step>): Long? {
+            val a = st.getOrNull(0)?.m ?: return null
+            val b = st.getOrNull(1)?.m ?: return null
+            return (b - a).takeIf { it >= 0 }
+        }
+
+        /** The next step's kind when it follows the current one within [NEAR_M], like [thenText]. */
+        fun navThen(st: List<Step>): String? = st.getOrNull(1)?.then?.takeIf { (navGap(st) ?: return null) <= NEAR_M }
+
+        /** [google] for the cluster navigation state; a roundabout has no junction picture. */
+        fun navGoogle(st: List<Step>): RouteLine.Google? {
+            val c = st.firstOrNull() ?: return null
+            val kind = c.then?.takeIf { it != "round" } ?: return null
+            return RouteLine.Google(kind, c.m, c.road, navThen(st), navGap(st), lanesJs(st.take(1)), "${c.man}:${c.road}")
         }
 
         /** The step after the current one when it comes within [NEAR_M] (Maps' own chip shows only close pairs).

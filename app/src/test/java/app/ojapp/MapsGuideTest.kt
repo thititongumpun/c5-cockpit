@@ -107,4 +107,32 @@ class MapsGuideTest {
         assertEquals(null, MapsGuide.hookOf(13.81, 100.52, intArrayOf(a(2.35), b(48.85), a(100.5), b(13.8)), 1, 1)!!.line) // a point outside Thailand
         assertEquals(null, MapsGuide.hookOf(13.81, 100.52, IntArray(2 * 2001) { if (it % 2 == 0) a(100.5) else b(13.8) }, 1, 1)!!.line) // too long
     }
+
+    // Plan 117: the shape of the car capture 2026-12-13 (Maps Automotive, two steps, distances from the car); names replaced.
+    private fun nstep(m: Int?, type: Int, cue: String, lanes: ByteArray = byteArrayOf(), exit: Int? = null) =
+        ld(1, (m?.let { ld(1, byteArrayOf(0x08) + len(it)) } ?: byteArrayOf()) + // 1: {1: metres} as a varint
+            ld(2, vi(1, type) + (exit?.let { vi(2, it) } ?: byteArrayOf())) + lanes + ld(5, ld(2, cue.toByteArray())))
+    private fun nlane(vararg d: Pair<Int, Boolean>) = ld(3, d.map { ld(1, vi(1, it.first) + if (it.second) vi(2, 1) else byteArrayOf()) }.reduce { a, b -> a + b })
+
+    @Test fun clusterNavigationState_stepsLanesAndNext() {
+        // 14:47:06 on the car, here with a right turn 300 m ahead: 4 lanes, the last one (slight right) to use; then a slight-left ramp 200 m later
+        val b = nstep(300, 8, "มุ่งสู่ ถนน ตัวอย่าง", nlane(1 to false) + nlane(1 to false) + nlane(1 to false) + nlane(3 to true)) +
+            nstep(500, 13, "เบี่ยงซ้ายเล็กน้อย เข้าสู่ทางลาด") + ld(2, ld(1, "ปลายทาง".toByteArray())) + vi(4, 1)
+        val st = MapsGuide.navSteps(b)
+        assertEquals(listOf(300L, 500L), st.map { it.m })
+        assertEquals(listOf("right", "sleft"), st.map { it.then })
+        assertEquals("sleft", MapsGuide.navThen(st))
+        assertEquals("{\"d\":[\"STRAIGHT\",\"STRAIGHT\",\"STRAIGHT\",\"SLIGHT_RIGHT\"],\"f\":[3]}", MapsGuide.lanesJs(st.take(1)))
+        val g = MapsGuide.navGoogle(st)!!
+        assertEquals(listOf("right", 300L, "sleft", 200L), listOf(g.kind, g.stepM, g.then, g.thenM))
+        // 14:53:51: the ramp's first lane is slight left (to use) or straight
+        assertEquals("{\"d\":[\"SLIGHT_LEFT\",\"STRAIGHT\",\"STRAIGHT\"],\"f\":[0]}",
+            MapsGuide.lanesJs(MapsGuide.navSteps(nstep(150, 13, "x", ld(3, ld(1, vi(1, 2) + vi(2, 1)) + ld(1, vi(1, 1))) + nlane(1 to false) + nlane(1 to false))).take(1)))
+        // next step too far: no chip; roundabout (exit number) next: "round", and no junction picture for a roundabout itself; start step without a distance
+        assertEquals(null, MapsGuide.navThen(MapsGuide.navSteps(nstep(100, 7, "a") + nstep(700, 8, "b"))))
+        assertEquals("round", MapsGuide.navThen(MapsGuide.navSteps(nstep(21, 7, "a") + nstep(60, 33, "b", exit = 1))))
+        assertEquals(null, MapsGuide.navGoogle(MapsGuide.navSteps(nstep(60, 33, "b", exit = 1))))
+        assertEquals(null, MapsGuide.navThen(MapsGuide.navSteps(nstep(null, 1, "a") + nstep(21, 7, "b"))))
+        assertEquals(emptyList<MapsGuide.Companion.Step>(), MapsGuide.navSteps(vi(4, 1)))
+    }
 }
