@@ -16,8 +16,9 @@ import java.util.concurrent.TimeUnit
  * `soc` (dashboard percent) and `elapsed` (SystemClock.elapsedRealtime of the car read). No row = no reading; never a
  * guessed percent. Read-only, and only for that Maps package. Each query reads the car again (CarInfo 327682/44) unless
  * the last read is under 5 s old.
- * `content://app.ojapp.battery/ev` answers the charging stations C5 App already holds (`lat`, `lon`, `brand`, `kw`,
+ * `content://app.ojapp.battery/ev` answers the charging stations C5 App already holds (`lat`, `lon`, `label`, `color`,
  * `dc`; nearest first, the AC / DC filter applied), for that build's badges on the map. No rows while the switch is off.
+ * The short name and colour are chosen here, so the brand table changes with a C5 App update, not a Maps rebuild.
  * shortcut: CarInfo answers its last value, so `elapsed` is the time we asked, not the time the car reported it;
  * a car that stopped reporting is not detected. Upgrade when the event's own time is decoded (CarInfoBus.readPayload).
  */
@@ -30,6 +31,30 @@ class BatteryProvider : ContentProvider() {
         private const val WAIT_S = 3L
 
         fun allowed(caller: String?): Boolean = caller == MAPS_AUTO
+
+        // Own colours and short names, no operator logos. First match wins: the brand starts with the key or has it as a word.
+        private val BRANDS = listOf(
+            Triple("pea", "PEA", 0x7b2d8e), Triple("volta", "PEA", 0x7b2d8e), Triple("mea", "MEA", 0xe65100),
+            Triple("ea anywhere", "EA", 0x00963f), Triple("elex", "EleX", 0xb8860b), Triple("ptt", "PTT", 0x1e4fa3),
+            Triple("ev station", "PTT", 0x1e4fa3), Triple("evolt", "EVolt", 0x00897b), Triple("shell", "Shell", 0xc62828),
+            Triple("sharge", "Sharge", 0x0097a7), Triple("rever", "Rever", 0x37474f), Triple("mg", "MG", 0x8e0000),
+            Triple("igreen", "iGreen", 0x558b2f), Triple("i green", "iGreen", 0x558b2f), Triple("charge24", "C24", 0x5d4037),
+            Triple("tesla", "Tesla", 0xb71c1c), Triple("gwm", "GWM", 0x424242), Triple("altervim", "Alter", 0x3949ab),
+            Triple("ginka", "Ginka", 0xad1457),
+        )
+
+        /** Short name and opaque colour for a brand; an unknown brand keeps its first word (6 letters) in grey. */
+        fun badge(brand: String): Pair<String, Int> {
+            val low = brand.trim().lowercase()
+            BRANDS.firstOrNull { low.startsWith(it.first) || " ${it.first}" in low }?.let { return it.second to (it.third or 0xff000000.toInt()) }
+            return brand.trim().split(Regex("\\s+")).first().take(6).ifEmpty { "EV" } to 0xff455a64.toInt()
+        }
+
+        /** One row per station, nearest first: lat, lon, label (`PEA 120` for DC with a known power), colour, dc 0/1. */
+        fun evRows(stations: List<EvStation>): List<Array<Any>> = stations.sortedBy { it.distKm }.map {
+            val (name, color) = badge(it.brand)
+            arrayOf<Any>(it.lat, it.lon, if (it.dc && it.maxKw >= 1) "$name ${Math.round(it.maxKw)}" else name, color, if (it.dc) 1 else 0)
+        }
 
         /** Debug builds only: `adb shell setprop debug.c5.soc 80` stands in for the car on the emulator. */
         fun parseDebug(s: String): Double? = s.trim().toDoubleOrNull()?.takeIf { it in 0.0..100.0 }
@@ -48,11 +73,10 @@ class BatteryProvider : ContentProvider() {
     }
 
     private fun ev(): Cursor {
-        val out = MatrixCursor(arrayOf("lat", "lon", "brand", "kw", "dc"))
+        val out = MatrixCursor(arrayOf("lat", "lon", "label", "color", "dc"))
         val ctx = context ?: return out
         if (!allowed(callingPackage) || !Prefs.evStations(ctx)) return out
-        EvStations.filterStations(EvStations.snapshot.stations, Prefs.evFilter(ctx)).sortedBy { it.distKm }
-            .forEach { out.addRow(arrayOf<Any>(it.lat, it.lon, it.brand, it.maxKw, if (it.dc) 1 else 0)) }
+        evRows(EvStations.filterStations(EvStations.snapshot.stations, Prefs.evFilter(ctx))).forEach(out::addRow)
         return out
     }
 
