@@ -78,14 +78,22 @@ class BatteryProvider : ContentProvider() {
     @Volatile private var dc: Pair<List<TripPlan.Dc>, Long>? = null
 
     // Binder thread, so the first read may fetch the list from the Worker; the parsed list is kept for an hour.
+    @Volatile private var evSaid = ""
+
     private fun ev(): Cursor {
         val out = MatrixCursor(arrayOf("lat", "lon", "label", "color", "dc"))
         val ctx = context ?: return out
-        if (!allowed(callingPackage) || !Prefs.evStations(ctx)) return out
-        val now = SystemClock.elapsedRealtime()
-        val list = dc?.takeIf { now - it.second < 3600_000L }?.first
-            ?: TripPlan.stations(ctx).also { if (it.isNotEmpty()) dc = it to now }
-        evRows(list, EvStations.liveLat, EvStations.liveLon).forEach(out::addRow)
+        val ok = allowed(callingPackage)
+        val on = Prefs.evStations(ctx)
+        if (ok && on) {
+            val now = SystemClock.elapsedRealtime()
+            val list = dc?.takeIf { now - it.second < 3600_000L }?.first
+                ?: TripPlan.stations(ctx).also { if (it.isNotEmpty()) dc = it to now }
+            evRows(list, EvStations.liveLat, EvStations.liveLon).forEach(out::addRow)
+        }
+        // Maps asks every 30 s: one row per change, so a car log says why no badge shows.
+        val said = "$ok $on ${out.count}"
+        if (said != evSaid) { evSaid = said; EvStations.log(ctx, mapOf("what" to "maps", "caller" to ok, "on" to on, "n" to out.count)) }
         return out
     }
 
