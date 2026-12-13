@@ -44,12 +44,12 @@ object OwnDock {
     private const val READ_EVERY_MS = 15_000L
 
     /** The package an [item] opens, null when it is not installed (button disabled). HOME always works. Pure. */
-    fun target(item: Item, installed: Set<String>, music: String? = null): String? = when (item) {
+    fun target(item: Item, installed: Set<String>, music: String? = null, mapsAuto: Boolean = false): String? = when (item) {
         Item.HOME -> "home"
         Item.APPS -> LAUNCHER
         Item.CAR -> VEHICLE
         Item.CARPLAY -> CARPLAY.firstOrNull { it in installed }
-        Item.NAVI -> LauncherTap.MAPS.firstOrNull { it in installed }
+        Item.NAVI -> LauncherTap.mapsOrder(mapsAuto).firstOrNull { it in installed }
         Item.QUICK -> SETTINGS
         Item.MUSIC -> music
         Item.PHONE -> BT_PHONE
@@ -200,13 +200,13 @@ object OwnDock {
 
     private fun buildDock(c: Context): View {
         val music = MUSIC.firstOrNull { c.packageManager.getLaunchIntentForPackage(it) != null }
-        val have = installed(c, listOf(LAUNCHER, VEHICLE, SETTINGS, BT_PHONE) + CARPLAY + LauncherTap.MAPS + listOfNotNull(music))
+        val have = installed(c, listOf(LAUNCHER, VEHICLE, SETTINGS, BT_PHONE) + CARPLAY + LauncherTap.MAPS_ALL + listOfNotNull(music))
         val root = LinearLayout(c).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(theme.dock); setPadding(24, 0, 24, 0)
         }
         fun items(l: List<Item>) = l.forEach { item ->
-            val pkg = target(item, have, music)
+            val pkg = target(item, have, music, Prefs.mapsAuto(c))
             if (pkg == null) log("target missing ${item.name}", "attach")
             root.addView(itemButton(c, item.glyph, item.label, 92) { tap(c, item, pkg) }.apply { if (pkg == null) alpha = 0.45f })
         }

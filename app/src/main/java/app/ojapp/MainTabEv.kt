@@ -208,7 +208,7 @@ internal fun MainActivity.evView() = screen {
 
 internal fun MainActivity.startEvNav(s: EvStation) {
     EvStations.log(this, linkedMapOf("nav" to s.name, "lat" to s.lat, "lon" to s.lon))
-    val pkg = LauncherTap.pickMaps { packageManager.getLaunchIntentForPackage(it) != null }
+    val pkg = LauncherTap.pickMaps(this)
     val i = Intent(Intent.ACTION_VIEW, Uri.parse(EvStations.navUri(s.lat, s.lon))).apply {
         if (pkg != null) setPackage(pkg)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

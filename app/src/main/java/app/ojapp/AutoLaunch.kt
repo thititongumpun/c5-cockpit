@@ -30,7 +30,7 @@ object AutoLaunch {
         enabled && hasApps && offAtMs != null && nowMs >= offAtMs && (nowMs - offAtMs) > minOffMs
 
     /** #70: Maps goes last so it is the app left on screen; the other apps keep their order. Pure. */
-    fun order(apps: List<String>): List<String> = apps.filter { it !in LauncherTap.MAPS } + apps.filter { it in LauncherTap.MAPS }
+    fun order(apps: List<String>): List<String> = apps.filter { it !in LauncherTap.MAPS_ALL } + apps.filter { it in LauncherTap.MAPS_ALL }
 
     /** #70/#29: the last app of the sequence stays on screen (Maps when picked, see [order]); owner 2026-11-27: HOME hid Spotify. Pure. */
     fun keep(seq: List<String>): String? = seq.lastOrNull()

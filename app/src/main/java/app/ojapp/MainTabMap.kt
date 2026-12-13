@@ -29,6 +29,13 @@ internal fun MainActivity.mapView() = screen {
                 Prefs.setJunctionBg(context, v); setStatus("ภาพทางแยก: ${junctionBgLabel(v)}")
             } },
         )
+        column("แอปนำทาง", 40,
+            // owner 2026-12-13: which Maps the map buttons open (launcher card, dock, ⌂, voice, EV, gesture); the other one is used when this one is not installed
+            button(false, { "ปุ่มแผนที่เปิด" }, { if (Prefs.mapsAuto(context)) "Maps Automotive" else "Google Maps" }) {
+                val on = !Prefs.mapsAuto(context); Prefs.setMapsAuto(context, on)
+                setStatus("ปุ่มแผนที่เปิด " + if (on) "Maps Automotive" else "Google Maps")
+            },
+        )
     addView(View(context), lp(0, -1, 1f, left = 40))
 }
 

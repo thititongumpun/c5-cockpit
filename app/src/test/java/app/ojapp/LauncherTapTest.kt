@@ -36,6 +36,8 @@ class LauncherTapTest {
         assertEquals("app.morphe.android.apps.maps", LauncherTap.pickMaps { true })
         assertEquals("com.google.android.apps.maps", LauncherTap.pickMaps { it == "com.google.android.apps.maps" })
         assertNull(LauncherTap.pickMaps { false })
+        assertEquals("app.morphe.android.apps.maps.automotive", LauncherTap.pickMaps(true) { true })
+        assertEquals("app.morphe.android.apps.maps", LauncherTap.pickMaps(true) { it == "app.morphe.android.apps.maps" }) // not installed: the phone Maps
     }
     @Test fun starOpensOjApp() {
         assertTrue(LauncherTap.opensOjApp("$L:id/iv_nav_collect"))

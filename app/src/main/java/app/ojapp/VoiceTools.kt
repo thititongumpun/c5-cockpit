@@ -824,7 +824,7 @@ object VoiceTools {
 
     /** Opens [uri] (`google.navigation:`, `geo:` or an https Maps URL) in the installed Maps; `geo:0,0?q=` searches around the map's view, which follows the car. */
     internal fun maps(c: Context, uri: String, ok: String, started: () -> Unit): String {
-        val pkg = LauncherTap.pickMaps { c.packageManager.getLaunchIntentForPackage(it) != null } ?: return "ไม่พบ Google Maps"
+        val pkg = LauncherTap.pickMaps(c) ?: return "ไม่พบ Google Maps"
         return try {
             c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             if (LauncherTap.isNavUri(uri)) LauncherTap.markNav() // #83

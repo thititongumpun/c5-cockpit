@@ -144,6 +144,9 @@ object Prefs {
     fun evStations(c: Context) = p(c).getBoolean("evStations", false)
     fun setEvStations(c: Context, on: Boolean) = p(c).edit().putBoolean("evStations", on).apply()
     /** Plan 117: nationwide DC badges on Maps Automotive; own switch, not the TomTom list above (owner 2026-12-13). Default on. */
+    /** Owner 2026-12-13: the map buttons (launcher card, dock, ⌂, voice, EV, gesture) open Maps Automotive when it is installed. */
+    fun mapsAuto(c: Context) = p(c).getBoolean("mapsAuto", true)
+    fun setMapsAuto(c: Context, on: Boolean) = p(c).edit().putBoolean("mapsAuto", on).apply()
     fun evMapsBadges(c: Context) = p(c).getBoolean("evMapsBadges", true)
     fun setEvMapsBadges(c: Context, on: Boolean) = p(c).edit().putBoolean("evMapsBadges", on).apply()
     /** #42: EV station filter (ALL / AC / DC), default ALL */

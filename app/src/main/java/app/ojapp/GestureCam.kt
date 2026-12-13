@@ -71,7 +71,7 @@ object GestureCam {
                 log(c, linkedMapOf("code" to key, "action" to action.name, "msg" to "back $ok"))
             }
             A.OPEN_MAPS -> guarded {
-                val pkg = LauncherTap.pickMaps { c.packageManager.getLaunchIntentForPackage(it) != null }
+                val pkg = LauncherTap.pickMaps(c)
                 if (pkg != null) log(c, linkedMapOf("code" to key, "action" to action.name, "msg" to Freeform.full(c, pkg)))
                 else GestureHud.show(c, "ไม่พบ Google Maps")
             }

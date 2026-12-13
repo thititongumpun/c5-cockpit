@@ -152,7 +152,7 @@ class LauncherTapService : AccessibilityService() {
         try {
             if (!LauncherTap.confirmWindow(LauncherTap.navSentAt, android.os.SystemClock.elapsedRealtime())) return
             val root = rootInActiveWindow ?: return
-            if (root.packageName?.toString() !in LauncherTap.MAPS) return
+            if (root.packageName?.toString() !in LauncherTap.MAPS_ALL) return
             val b = nodes(root).firstOrNull { it.isClickable && it.isVisibleToUser &&
                 LauncherTap.isConfirm(it.viewIdResourceName, (it.text ?: it.contentDescription)?.toString()) } ?: return
             LauncherTap.navSentAt = 0 // once per intent
@@ -211,7 +211,7 @@ class LauncherTapService : AccessibilityService() {
                 scan.postDelayed({ scanThen(); scanCard(); thenScan = false }, 2000)
             }
             // #83: right after our own nav intent Maps may ask to leave the current navigation: one look per 300 ms
-            if (!confirmScan && e.packageName?.toString() in LauncherTap.MAPS &&
+            if (!confirmScan && e.packageName?.toString() in LauncherTap.MAPS_ALL &&
                 LauncherTap.confirmWindow(LauncherTap.navSentAt, android.os.SystemClock.elapsedRealtime())) {
                 confirmScan = true
                 scan.postDelayed({ confirmExit(); confirmScan = false }, 300)
@@ -244,7 +244,7 @@ class LauncherTapService : AccessibilityService() {
 
     private fun launch(nav: String?) {
         try {
-            val pkg = LauncherTap.pickMaps { packageManager.getLaunchIntentForPackage(it) != null } ?: return log(null, "no-maps-installed")
+            val pkg = LauncherTap.pickMaps(this) ?: return log(null, "no-maps-installed")
             val i = if (nav != null) Intent(Intent.ACTION_VIEW, android.net.Uri.parse(nav)).setPackage(pkg) else packageManager.getLaunchIntentForPackage(pkg)!!
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             if (nav != null) LauncherTap.markNav() // #83

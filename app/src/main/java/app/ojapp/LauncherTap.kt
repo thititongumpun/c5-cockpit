@@ -5,6 +5,10 @@ object LauncherTap {
     const val LAUNCHER = "com.desaysv.launcher"
     const val SYSTEMUI = "com.android.systemui" // owns the bottom dock; its nav button is img_navi
     val MAPS = listOf("app.morphe.android.apps.maps", "com.google.android.apps.maps")
+    /** Every Maps we open: the phone builds and Maps Automotive (screen reads of the phone Maps keep using [MAPS]). */
+    val MAPS_ALL = MAPS + BatteryProvider.MAPS_AUTO
+    /** Which Maps a map button opens, first installed wins; [auto] = Maps Automotive first (Prefs.mapsAuto). */
+    fun mapsOrder(auto: Boolean) = if (auto) listOf(BatteryProvider.MAPS_AUTO) + MAPS else MAPS
 
     // per package: SystemUI's generic iv_icon is not a nav button
     private val ids = mapOf(
@@ -22,7 +26,8 @@ object LauncherTap {
     private val DESK_EDITORS = setOf("com.android.myapplication.activity.DesktopManagementActivity", "com.android.myapplication.activity.WallpaperPreviewActivity")
     fun isDeskEditor(cls: String?): Boolean = cls in DESK_EDITORS
     /** first installed Maps package, or null */
-    fun pickMaps(installed: (String) -> Boolean): String? = MAPS.firstOrNull(installed)
+    fun pickMaps(auto: Boolean = false, installed: (String) -> Boolean): String? = mapsOrder(auto).firstOrNull(installed)
+    fun pickMaps(c: android.content.Context): String? = pickMaps(Prefs.mapsAuto(c)) { c.packageManager.getLaunchIntentForPackage(it) != null }
 
     /** #83: a Maps intent that starts guidance (asks "leave current navigation?" while Maps is guiding); geo: searches are not. */
     fun isNavUri(uri: String): Boolean = uri.startsWith("google.navigation:") || uri.contains("dir_action=navigate")

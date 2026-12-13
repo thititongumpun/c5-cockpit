@@ -18,6 +18,9 @@ class OwnDockTest {
         assertEquals("com.desaysv.svlinkset", OwnDock.target(Item.CARPLAY, setOf("com.desaysv.svlinkset")))
         assertEquals("app.morphe.android.apps.maps", OwnDock.target(Item.NAVI, setOf("com.google.android.apps.maps", "app.morphe.android.apps.maps")))
         assertEquals("x.music", OwnDock.target(Item.MUSIC, setOf("x.music"), "x.music"))
+        val both = setOf("app.morphe.android.apps.maps", "app.morphe.android.apps.maps.automotive")
+        assertEquals("app.morphe.android.apps.maps.automotive", OwnDock.target(Item.NAVI, both, mapsAuto = true))
+        assertEquals("app.morphe.android.apps.maps", OwnDock.target(Item.NAVI, both))
     }
 
     @Test fun tempTextRange() {
