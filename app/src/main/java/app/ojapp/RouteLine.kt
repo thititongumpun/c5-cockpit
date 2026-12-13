@@ -221,7 +221,9 @@ object RouteLine {
         val brg = bearingDeg(pre.first()[0], pre.first()[1], c[0], c[1])
         val lanes = g.lanesJs ?: r.lanes.filter { it.at >= s.at - 300 && it.at <= s.at + 30 }.minByOrNull { abs(it.at - s.at) }
             ?.let { "{\"d\":[${it.dirs.joinToString(",") { d -> "\"$d\"" }}],\"f\":[${it.follow.sorted().joinToString(",")}]}" }
-        if (lanes == null) return null // owner 2026-12-12: no picture for a plain turn, only where there are lanes to choose
+        // owner 2026-12-12: no picture for a plain turn, only where there are lanes to choose; owner 2026-12-13: a fork / exit
+        // (bear, keep, exit) always gets one, that is where the picture says which branch to take
+        if (lanes == null && g.kind != "sleft" && g.kind != "sright") return null
         val road = g.road?.takeIf { roadText != null && it.trim() == roadText.trim() }
         fun pt(p: DoubleArray) = "[%.6f,%.6f]".format(Locale.US, p[0], p[1])
         fun line(l: List<DoubleArray>) = l.joinToString(",", "[", "]", transform = ::pt)

@@ -1086,6 +1086,14 @@ class RouteLineTest {
         assertNull(jv(rt, 200.0, 500, g("straight", null, 900)))
     }
 
+    // owner 2026-12-13: a fork or exit shows the picture even with no lane data
+    @Test fun junction_forkWithoutLanes_stillDrawn() {
+        val rt = route(RouteLine.Step("KEEP_RIGHT", 700.0))
+        val o = org.json.JSONObject(jv(rt, 400.0, 300, g("sright", null, 900))!!.js)
+        assertEquals("sright", o.getString("m")); assertTrue(o.isNull("l"))
+        assertNull(jv(route(RouteLine.Step("TURN_RIGHT", 700.0)), 400.0, 300, g("right", null, 900))) // a plain turn still has none
+    }
+
     @Test fun junction_fixture2_rightExitWithOnlyTheRightLane() {
         val rt = route(RouteLine.Step("TURN_RIGHT", 999.0))
         assertNull(jv(rt, 399.0, 600, g("right", lanes3))) // 600 m: still the ordinary map
