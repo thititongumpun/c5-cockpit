@@ -858,11 +858,12 @@ object RouteLine {
             lastSecs = TurnText.parseSub(snap.sub)?.first ?: lastSecs
             clock = now
             val hk = hook?.takeIf { it !== usedHook && snap.active && TurnText.parseSub(snap.sub) != null }
-            // plan 116 C3: Maps' own destination arrived after this trip was matched by text: it wins unless it is the same place. A destination
+            // plan 116 C3: Maps' own destination arrived after this trip was matched by text: it wins unless it is the same place. A saved pin is
+            // never "the same place": it is where the car stopped last time, and 150 m from Maps' pin drew another last road (car 2026-12-13). A destination
             // the app itself gave Maps (⌂, voice, phone: no pin) is never moved by it (a hook can be from an abandoned preview).
             if (hk != null && mapsTried && (dest == null || dest?.pin != null)) {
                 val u = usedHook // the point already looked at (its check may still be running)
-                if (dest?.let { d -> dist(d.lat, d.lon, hk.lat, hk.lon) <= SAME_PLACE_M } == true || u != null && dist(u.lat, u.lon, hk.lat, hk.lon) <= SAME_PLACE_M) usedHook = hk // a new line to the same place
+                if (dest?.let { d -> d.pin?.src != "book" && dist(d.lat, d.lon, hk.lat, hk.lon) <= SAME_PLACE_M } == true || u != null && dist(u.lat, u.lon, hk.lat, hk.lon) <= SAME_PLACE_M) usedHook = hk // a new line to the same place
                 else { log(linkedMapOf("what" to "dest_changed", "why" to "hook", "from" to dest?.why)); if (dest != null) clear("dest_changed"); dropGuesses(); mapsTried = false }
             } else if (hk != null && dest != null && dest?.pin == null) usedHook = hk
             if (!snap.active) { mapsTried = false; noNameLogged = false; navKey = null; usedHook = null; dropGuesses(); setStatus(null, now) }

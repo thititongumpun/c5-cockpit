@@ -782,6 +782,15 @@ class RouteLineTest {
         assertTrue(mc.hasDest)
     }
 
+    @Test fun lateHook_nearASavedPin_stillTakesMapsOwnPoint() { // car 2026-12-13: a saved arrival spot 150 m from Maps' pin drew another last road
+        book = listOf(pin("ร้านตัวอย่าง"))
+        first("ร้านตัวอย่าง"); answer(0, rt(1700.0))
+        assertTrue(mc.hasDest)
+        hookFix(3000, hk(m = 1500.0, east = 100.0))
+        assertEquals("hook", rows.lastOrNull { it["what"] == "dest_changed" }?.get("why"))
+        assertEquals(100.5 + 100 / 108_100.0, reqs.last().toLon, 1e-9)
+    }
+
     @Test fun lateHook_replacesAMatchedPinThatIsElsewhere() {
         first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
         assertTrue(mc.hasDest)
