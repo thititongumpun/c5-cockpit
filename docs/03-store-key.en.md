@@ -1,0 +1,20 @@
+# Open the C5 Store
+
+On the car screen, connect to Wi-Fi or a hotspot, then open **C5 App → ระบบ (System) → เปิดร้าน (Open store)**. The list of apps loads automatically
+
+## Apps in the store
+
+- Google Maps that sends lane and next-turn data to C5 App
+- microG, YouTube and speech (TTS), the same versions as on the developer's car
+
+## Installing Google Maps for the first time
+
+In the C5 Store, choose Google Maps and press **ติดตั้ง** (Install). When the car screen asks you to confirm, press **ติดตั้ง** again. When it is done, press **เปิด** (Open)
+
+## If you already have Google Maps
+
+If the store shows **อัปเดต** (Update), you can press it right away. If the screen says **ลายเซ็นไม่ตรง** (Signature does not match), changing the version requires removing the old app, which clears the Maps data stored in the car. If you want to change, press **ลบตัวเดิม** (Remove the old one), confirm, then come back and press **ติดตั้ง** (Install)
+
+## When the C5 Store does not open
+
+If it cannot connect to the store, check that the Wi-Fi or hotspot has internet, then press **ลองอีกครั้ง** (Try again). If your access has been cancelled, contact the developer. The apps that are already installed still open

@@ -31,6 +31,21 @@ export const INSTALL_CMD = `CLASSPATH=${DEX_PATH} app_process /system/bin app.oj
 export const CLEANUP_CMD = `rm -f ${DEX_PATH} ${APK_PATH}`;
 export const DUMPSYS_CMD = "dumpsys package app.ojapp";
 
+/** Read-only proof that the grants a new user cannot live without took effect: a grant command that returns no error proves nothing. */
+export const MICROG_DUMPSYS_CMD = `dumpsys package ${MICROG_PKG}`;
+const granted = (perm: string) => (out: string) => out.includes(`android.permission.${perm}: granted=true`);
+const allowed = (op: string) => (out: string) => out.includes(`${op}: allow`);
+export type Check = { th: string; en: string; cmd: string; ok: (out: string) => boolean; microg?: true };
+export const CHECKS: Check[] = [
+  { th: "อ่านการแจ้งเตือน (การ์ดเลี้ยวบนหน้าปัด)", en: "Notification access (turn card on the driver's screen)", cmd: "settings get secure enabled_notification_listeners", ok: (o) => o.includes("app.ojapp/") },
+  { th: "แสดงทับแอปอื่น (แผนที่หน้าปัด, วงทางลัด)", en: "Draw over other apps (gauge map, bubble)", cmd: "appops get app.ojapp SYSTEM_ALERT_WINDOW", ok: allowed("SYSTEM_ALERT_WINDOW") },
+  { th: "ติดตั้งและอัปเดตแอป (ร้าน C5, อัปเดตเอง)", en: "Install and update apps (C5 Store, self-update)", cmd: "appops get app.ojapp REQUEST_INSTALL_PACKAGES", ok: allowed("REQUEST_INSTALL_PACKAGES") },
+  { th: "บริการช่วยเหลือ (ปุ่มแผนที่บนหน้าหลักรถ)", en: "Accessibility service (map buttons on the car's home screen)", cmd: "settings get secure enabled_accessibility_services", ok: (o) => o.includes("app.ojapp/") },
+  { th: "ตำแหน่ง", en: "Location", cmd: DUMPSYS_CMD, ok: granted("ACCESS_FINE_LOCATION") },
+  { th: "ตั้งค่าระบบ (หน้าต่างลอย)", en: "System settings (floating windows)", cmd: DUMPSYS_CMD, ok: granted("WRITE_SECURE_SETTINGS") },
+  { th: "ตำแหน่งของ microG (Google Maps หาตำแหน่ง)", en: "microG location (Google Maps finds the car)", cmd: MICROG_DUMPSYS_CMD, ok: granted("ACCESS_FINE_LOCATION"), microg: true },
+];
+
 // plan 112: Device Owner. Not part of GRANTS: it is a one-time, opt-in step with its own button.
 export const OWNER_STATE_CMD = "dumpsys device_policy";
 export const OWNER_SET_CMD = "dpm set-device-owner app.ojapp/.DoAdmin";
@@ -55,7 +70,7 @@ export function parseOwner(out: string): OwnerState {
   return lines.some((line) => /^Current Device Policy Manager state:\s*$/.test(line)) ? "none" : "unknown";
 }
 
-const ALLOWED = new Set([...GRANTS, INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model", OWNER_STATE_CMD, OWNER_SET_CMD]);
+const ALLOWED = new Set([...GRANTS, ...CHECKS.map((c) => c.cmd),INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model", OWNER_STATE_CMD, OWNER_SET_CMD]);
 const PUSH_ALLOWED = new Set<string>([DEX_PATH, APK_PATH]);
 
 export const isAllowed = (cmd: string): boolean => ALLOWED.has(cmd);

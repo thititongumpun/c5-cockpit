@@ -1,0 +1,70 @@
+# What's new
+
+A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
+
+## 0.2.29951182: Junction picture fills the map
+
+12 Dec 2026 · latest version
+
+### Improved
+
+- **Junction picture has no frame** Near a junction, the whole driver's screen map becomes the junction picture, not a small box in the middle
+- **See the junction before you reach it** It zooms out by speed: below 50 km/h you see about 180 m of the road into the junction; faster than that, about 360 m
+- **Shows only at junctions where you must choose a lane** Plain turns use the normal map and the arrow sign as before
+- **Picture does not tilt or stutter** The road you are on points straight up even after a long drive, and the car in the picture moves more smoothly
+
+## 0.2.29951030: Same route as Google Maps
+
+12 Dec 2026
+
+### Improved
+
+- **Destination and line match Google Maps** The blue line on the driver's screen uses the same destination that Maps navigates to. It shows from the first trip. You need the latest Google Maps from the C5 Store (ระบบ (System) → `แอป` (Apps) → `อัปเดต` (Update))
+- **No guessing the destination from its name** If a destination that matches Maps cannot be found, no line is drawn, instead of leading you to the wrong place
+
+## 0.2.29949688: The C5 Store is the only store
+
+11 Dec 2026
+
+### Improved
+
+- **Apps in the car come from the C5 Store only** Google Maps, YouTube and microG are no longer taken from other stores
+- **Says clearly when Maps cannot be installed over the old one** If another version of Google Maps is already there, the store asks you to remove the old one before installing
+
+## 0.2.29949670: Hide the original map from C5 App
+
+11 Dec 2026
+
+### New
+
+- **Hide and restore the car's original map** ระบบ (System) → `ซ่อนแผนที่เดิมของรถ` (Hide the car's original map). Turn the switch off when you want the original map back
+
+### Improved
+
+- **Open the store from the System tab** ระบบ (System) → `เปิดร้าน` (Open store) takes you into the store at once
+
+## 0.2.29949619: Open the store with one tap
+
+11 Dec 2026
+
+### New
+
+- **No need to ask for a key or enter one** Tap `เปิดร้าน` (Open store) and you can use the C5 Store right away
+- **Install page shows the status step by step** You can see whether it is waiting for you to press Allow, downloading, sending the file or installing, and you can copy the log
+
+## 0.2.29949564: New website
+
+11 Dec 2026
+
+### New
+
+- **Step-by-step install guide** Equipment, engineering menu, code and installing over a USB cable are on one page
+- **Features page and C5 Store page** Read them on the website. No need to open GitHub
+
+## 0.2.29949529: First version
+
+11 Dec 2026
+
+### New
+
+- **First public download** Install from the website. After that the app updates itself

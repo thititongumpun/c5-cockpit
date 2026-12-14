@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRANTS, INSTALL_CMD, MICROG_PATH_CMD, MICROG_PKG, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, parseOwner, sha256Hex } from "./commands";
+import { GRANTS, INSTALL_CMD, MICROG_PATH_CMD, MICROG_PKG, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, parseOwner, sha256Hex, CHECKS } from "./commands";
 
 describe("isAllowed", () => {
   it("rejects anything outside the list", () => {
@@ -61,5 +61,31 @@ describe("install check", () => {
     expect(installSucceeded(a, { ...a, lastUpdateTime: "t2" }, 100)).toBe(true);
     expect(installSucceeded(null, a, 100)).toBe(true);
     expect(installSucceeded(a, { ...a, lastUpdateTime: "t2" }, 101)).toBe(false);
+  });
+});
+
+describe("grant checks", () => {
+  const by = (cmd: string, microg = false) => CHECKS.filter((c) => c.cmd === cmd && !!c.microg === microg);
+  it("every check command is on the allow-list", () => {
+    for (const c of CHECKS) expect(isAllowed(c.cmd)).toBe(true);
+  });
+  // answers copied from the Android 11 emulator (car30), 2026-12-14, before and after the grants ran
+  it("reads settings, appops and dumpsys answers", () => {
+    const [listener] = by("settings get secure enabled_notification_listeners"), [a11y] = by("settings get secure enabled_accessibility_services");
+    expect(listener.ok("com.google.android.apps.nexuslauncher/com.android.launcher3.notification.NotificationListener")).toBe(false);
+    expect(listener.ok("app.ojapp/app.ojapp.NotifProbeService:com.google.android.apps.nexuslauncher/com.android.launcher3.notification.NotificationListener")).toBe(true);
+    expect(a11y.ok("null")).toBe(false);
+    expect(a11y.ok("app.ojapp/app.ojapp.LauncherTapService")).toBe(true);
+    const [overlay] = by("appops get app.ojapp SYSTEM_ALERT_WINDOW"), [inst] = by("appops get app.ojapp REQUEST_INSTALL_PACKAGES");
+    expect(overlay.ok("SYSTEM_ALERT_WINDOW: default; time=+23s181ms ago; rejectTime=+23s183ms ago; duration=+22s757ms")).toBe(false);
+    expect(overlay.ok("SYSTEM_ALERT_WINDOW: allow; time=+289ms ago; rejectTime=+24s529ms ago (running)")).toBe(true);
+    expect(inst.ok("REQUEST_INSTALL_PACKAGES: default")).toBe(false);
+    expect(inst.ok("REQUEST_INSTALL_PACKAGES: allow")).toBe(true);
+    const req = "    requested permissions:\n      android.permission.ACCESS_FINE_LOCATION\n      android.permission.WRITE_SECURE_SETTINGS\n    install permissions:\n";
+    const before = req + "      runtime permissions:\n        android.permission.ACCESS_FINE_LOCATION: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]";
+    const after = req + "      android.permission.WRITE_SECURE_SETTINGS: granted=true\n      runtime permissions:\n        android.permission.ACCESS_FINE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]";
+    const [loc, secure] = by("dumpsys package app.ojapp"), [microg] = by("dumpsys package app.revanced.android.gms", true);
+    expect([loc.ok(before), secure.ok(before), microg.ok(before)]).toEqual([false, false, false]);
+    expect([loc.ok(after), secure.ok(after), microg.ok(after)]).toEqual([true, true, true]);
   });
 });
