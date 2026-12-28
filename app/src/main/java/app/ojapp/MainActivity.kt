@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     }
     // every control registers how to re-read its state; update() runs them all
     internal val refresh = mutableListOf<() -> Unit>()
+    /** The parking list the P buttons were last drawn from (Task 1 of parking-select); a tap is valid only while it is still Parking.visible. */
+    internal var parkShown: List<Parking.Lot> = emptyList()
     internal val handler = Handler(Looper.getMainLooper())
     internal val updateFlow = MainUpdateFlow(this)
     internal val store = MainStoreDialog(this)

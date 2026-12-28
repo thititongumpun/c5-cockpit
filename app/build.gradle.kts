@@ -9,6 +9,7 @@ fun keystoreText(name: String) = rootProject.file("keystore/$name").takeIf { it.
 android {
     namespace = "app.ojapp"
     compileSdk = 34
+    useLibrary("android.car")
     defaultConfig {
         applicationId = "app.ojapp"
         minSdk = 30
@@ -56,6 +57,13 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
     testOptions { unitTests.isReturnDefaultValues = true }
+    // Owner-reviewed data and its tests live outside the export (tools/export-allow.txt); the public build gets empty data.
+    sourceSets {
+        getByName("main").java.srcDir(if (isPublic) "src/publicData/java" else "../owner/main/java")
+        if (!isPublic) getByName("test").java.srcDir("../owner/test/java")
+        // OSM parking extract (tools/build-parking-osm.py, ODbL notice inside the file); built by hand, never downloaded here.
+        if (!isPublic) getByName("main").assets.srcDir("../owner/main/assets")
+    }
 }
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")

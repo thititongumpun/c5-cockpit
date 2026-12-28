@@ -23,7 +23,8 @@ internal class MainStoreDialog(private val a: MainActivity) {
             val d = AlertDialog.Builder(this).create()
             val list = col { addView(Ui.text(context, "กำลังโหลดรายการ…", 26f, p.muted)) }
             val refreshers = mutableListOf<() -> Unit>()
-            fun row(app: StoreApp, test: Boolean = false): View {
+            var catalog = emptyList<StoreApp>()
+            fun row(app: StoreApp): View {
                 val sub = Ui.text(this, "", 20f, p.muted)
                 val warn = Ui.text(this, "ลายเซ็นไม่ตรง: ต้องลบตัวเดิมก่อน", 20f, p.warnInk, bold = true)
                 val actions = line { gravity = Gravity.CENTER_VERTICAL }
@@ -32,13 +33,19 @@ internal class MainStoreDialog(private val a: MainActivity) {
                         sub.text = it; warn.visibility = View.GONE; actions.removeAllViews(); return@refresh
                     }
                     val info = installedInfo(app.pkg)
-                    val st = AppStore.state(info?.longVersionCode, app, test)
+                    val st = AppStore.state(info?.longVersionCode, app)
                     val last = InstallReceiver.last // pkg may be missing from a failure result: fall back to the app we started
                     val conflict = last?.second == android.content.pm.PackageInstaller.STATUS_FAILURE_CONFLICT && (last.first ?: storeInstalling) == app.pkg && st != AppStore.State.OPEN
                     sub.text = "ในรถ: ${info?.versionName?.let { "v$it" } ?: "ยังไม่มี"} · ล่าสุด: v${app.versionName} · ${Updater.mb(app.totalBytes)}" + (AppStore.thaiDate(app.updated)?.let { " · อัปเดต $it" } ?: "")
                     val downgrade = st == AppStore.State.DOWNGRADE
-                    warn.text = if (downgrade) "ในรถใหม่กว่า: ย้อนรุ่นต้องลบตัวเดิมก่อน (ข้อมูลแอปหาย)" else "ลายเซ็นไม่ตรง: ต้องลบตัวเดิมก่อน"
-                    warn.visibility = if (conflict || downgrade) View.VISIBLE else View.GONE
+                    val open = st == AppStore.State.OPEN || downgrade
+                    val microg = (if (open) MicrogCheck.installedNeed(this, app.pkg) else MicrogCheck.neededBy(app)).takeIf { all -> all.none { installedInfo(it) != null } }.orEmpty()
+                    warn.text = when {
+                        downgrade -> "ในรถใหม่กว่า: ย้อนรุ่นต้องลบตัวเดิมก่อน (ข้อมูลแอปหาย)"
+                        conflict -> "ลายเซ็นไม่ตรง: ต้องลบตัวเดิมก่อน"
+                        else -> "ต้องติดตั้ง ${microg.joinToString(" หรือ ") { MicrogCheck.label(it) }} ก่อน"
+                    }
+                    warn.visibility = if (conflict || downgrade || microg.isNotEmpty()) View.VISIBLE else View.GONE
                     actions.removeAllViews()
                     if (conflict || (info != null && app.pkg != packageName)) {
                         val delLabel = if (conflict || downgrade) "ลบตัวเดิม" else "ลบ"
@@ -49,8 +56,8 @@ internal class MainStoreDialog(private val a: MainActivity) {
                             }
                             if (MicrogCheck.needsDeleteWarning(app.pkg)) {
                                 ask(
-                                    MicrogCheck.DELETE_TITLE,
-                                    MicrogCheck.DELETE_BODY,
+                                    MicrogCheck.deleteTitle(app.pkg),
+                                    MicrogCheck.deleteBody(app.pkg, MicrogCheck.dependents(this, app.pkg)),
                                     delLabel,
                                     onCancel = { logRow("microg", mapOf("what" to "delete-warn", "confirmed" to false)) },
                                     onYes = { logRow("microg", mapOf("what" to "delete-warn", "confirmed" to true)); doDelete() },
@@ -58,9 +65,8 @@ internal class MainStoreDialog(private val a: MainActivity) {
                             } else doDelete()
                         }, lp(-2, 60, left = 12))
                     }
-                    val open = st == AppStore.State.OPEN || downgrade
-                    actions.addView(smallButton(when (st) { AppStore.State.INSTALL -> "ติดตั้ง"; AppStore.State.UPDATE -> "อัปเดต"; AppStore.State.REINSTALL -> "ติดตั้งซ้ำ"; else -> "เปิด" }, true) {
-                        if (open) openStoreApp(app) else installStoreApp(app)
+                    actions.addView(smallButton(when (st) { AppStore.State.INSTALL -> "ติดตั้ง"; AppStore.State.UPDATE -> "อัปเดต"; else -> "เปิด" }, true) {
+                        if (microg.isNotEmpty()) needMicrog(app, microg, catalog) else if (open) openStoreApp(app) else installStoreApp(app)
                     }, lp(-2, 60, left = 12))
                 }
                 val icon = appIconView(app.pkg)
@@ -83,7 +89,7 @@ internal class MainStoreDialog(private val a: MainActivity) {
             // the uninstaller returns before the package is gone (onResume refreshes too early): refresh on the real add/remove
             val pkgReceiver = object : android.content.BroadcastReceiver() {
                 override fun onReceive(c: android.content.Context, i: Intent) {
-                    if (i.data?.schemeSpecificPart == MicrogCheck.PKG) { MicrogCheck.check(this@with, "pkg:${i.action?.substringAfterLast('.')}"); update() }
+                    if (i.data?.schemeSpecificPart in MicrogCheck.ALL) { MicrogCheck.check(this@with, "pkg:${i.action?.substringAfterLast('.')}"); update() }
                     storeRefresh?.invoke()
                 }
             }
@@ -92,7 +98,7 @@ internal class MainStoreDialog(private val a: MainActivity) {
                 addDataScheme("package")
             })
             val mine: () -> Unit = { refreshers.forEach { it() } }
-            // dismiss is delivered later: after the ช่องทดสอบ toggle reopens the store, only clear our own hook
+            // dismiss is delivered later: after a reopen (ลองอีกครั้ง), only clear our own hook
             d.setOnDismissListener {
                 if (storeRefresh === mine) storeRefresh = null
                 try { unregisterReceiver(pkgReceiver) } catch (_: Exception) {}
@@ -116,12 +122,11 @@ internal class MainStoreDialog(private val a: MainActivity) {
                         loadCatalog()
                     }
                 }
-                val testOn = Edition.shows(OwnerRow.STORE_TEST) && Prefs.storeTest(this)
-                val t = if (testOn) try { Result.success(AppStore.fetchCatalog(this, "test.json")) } catch (e: Exception) { Result.failure(e) } else null
                 handler.post {
                     if (isDestroyed || !d.isShowing) return@post
                     list.removeAllViews()
                     val apps = r.getOrNull()
+                    catalog = apps.orEmpty()
                     val error = r.exceptionOrNull()
                     logRow("install", mapOf("what" to "store-catalog", "count" to apps?.size, "error" to error?.javaClass?.simpleName))
                     when {
@@ -137,20 +142,22 @@ internal class MainStoreDialog(private val a: MainActivity) {
                         apps.isEmpty() -> list.addView(Ui.text(this, "ยังไม่มีแอปในร้าน", 26f, p.muted))
                         else -> apps.forEachIndexed { i, app -> list.addView(row(app), lp(-1, -2, top = if (i == 0) 0 else 10)) }
                     }
-                    // plan 113: test builds from store/test.json, off by default
-                    if (Edition.shows(OwnerRow.STORE_TEST)) list.addView(smallButton("ช่องทดสอบ: ${if (testOn) "เปิด" else "ปิด"}", false) {
-                        Prefs.setStoreTest(this, !testOn); logRow("install", mapOf("what" to "store-test", "on" to !testOn)); d.dismiss(); pickStoreApps()
-                    }, lp(-2, 60, top = 18))
-                    if (t != null) {
-                        val tests = t.getOrNull()
-                        logRow("install", mapOf("what" to "store-test-catalog", "count" to tests?.size, "error" to t.exceptionOrNull()?.message))
-                        list.addView(Ui.text(this, "ช่องทดสอบ: รุ่นทดลอง ใช้แล้วมีปัญหา ลบแล้วติดตั้งจากรายการบน", 22f, p.warnInk, bold = true), lp(-1, -2, top = 14))
-                        if (tests.isNullOrEmpty()) list.addView(Ui.text(this, if (tests == null) "โหลดช่องทดสอบไม่ได้: ${t.exceptionOrNull()?.message}" else "ยังไม่มีรุ่นทดสอบ", 22f, p.muted))
-                        else tests.forEach { a -> list.addView(row(a, test = true), lp(-1, -2, top = 10)) }
-                    }
                     storeRefresh?.invoke()
                 }
             }.start()
+        }
+    }
+
+    /** [app] works with any of [microgs] and none is in the car: offer the first one that the same catalog has; [app]'s own button works after it. */
+    private fun needMicrog(app: StoreApp, microgs: List<String>, catalog: List<StoreApp>) {
+        with(a) {
+            val row = microgs.firstNotNullOfOrNull { microg -> catalog.firstOrNull { it.pkg == microg } }
+            val microg = row?.pkg ?: microgs.first()
+            val name = MicrogCheck.label(microg)
+            logRow("microg", mapOf("what" to "needed", "pkg" to app.pkg, "microg" to microg, "inStore" to (row != null)))
+            if (row == null) { setStatus("ลง ${app.name} ไม่ได้: ร้านยังไม่มี $name"); return }
+            ask("ต้องติดตั้ง $name ก่อน", "${app.name} รุ่นนี้ใช้ $name · ลงคู่กับ microG ตัวอื่นได้ ไม่ต้องลบตัวเดิม\n\nลงเสร็จแล้วกดปุ่มของ ${app.name} อีกครั้ง",
+                "ติดตั้ง $name", onYes = { installStoreApp(row) })
         }
     }
 

@@ -8,9 +8,9 @@ import java.io.File
 
 class StoreFile(val file: String, val bytes: Long, val sha256: String)
 
-/** file / bytes / sha256 are the base APK; [splits] are the config APKs of a bundle (plan 032), installed in the same session. */
+/** [needs] = the microG packages this build works with, any one of them (written by store-push.sh, empty on older rows). file / bytes / sha256 are the base APK; [splits] are the config APKs of a bundle (plan 032), installed in the same session. */
 class StoreApp(val pkg: String, val name: String, val versionCode: Long, val versionName: String, val file: String, val bytes: Long, val sha256: String,
-               val splits: List<StoreFile> = emptyList(), val icon: String? = null, val updated: String? = null) {
+               val splits: List<StoreFile> = emptyList(), val icon: String? = null, val updated: String? = null, val needs: List<String> = emptyList()) {
     val totalBytes get() = bytes + splits.sumOf { it.bytes }
 }
 
@@ -19,8 +19,8 @@ class StoreKeyRefused : Exception("store access refused")
 
 /** The C5 catalog and downloads, authenticated with the owner or installation credential. */
 object AppStore {
-    /** DOWNGRADE: the car has a newer versionCode; Android refuses that in place, so the old one must be removed first. REINSTALL: test channel, same versionCode (a new build looks the same). */
-    enum class State { INSTALL, UPDATE, OPEN, DOWNGRADE, REINSTALL }
+    /** DOWNGRADE: the car has a newer versionCode; Android refuses that in place, so the old one must be removed first. */
+    enum class State { INSTALL, UPDATE, OPEN, DOWNGRADE }
 
     private val PKG_RE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
     private val SHA_RE = Regex("^[0-9a-fA-F]{64}$")
@@ -46,7 +46,8 @@ object AppStore {
                 val splits = o.optJSONArray("splits")?.let { a -> (0 until a.length()).map { j -> a.getJSONObject(j).let { StoreFile(it.getString("file"), it.getLong("bytes"), it.getString("sha256")) } } } ?: emptyList()
                 StoreApp(o.getString("pkg"), o.getString("name"), o.getLong("versionCode"), o.getString("versionName"),
                     o.getString("file"), o.getLong("bytes"), o.getString("sha256"), splits,
-                    o.optString("icon").takeIf { ICON_RE.matches(it) }, o.optString("updated").takeIf { DATE_RE.matches(it) })
+                    o.optString("icon").takeIf { ICON_RE.matches(it) }, o.optString("updated").takeIf { DATE_RE.matches(it) },
+                    MicrogCheck.parseNeeds(o.optString("needs")))
                     .takeIf { PKG_RE.matches(it.pkg) && Updater.validApk(it.file) && SHA_RE.matches(it.sha256) &&
                         it.splits.all { s -> Updater.validApk(s.file) && SHA_RE.matches(s.sha256) } }
             } catch (_: Exception) { null }
@@ -56,11 +57,10 @@ object AppStore {
     /** Verify every APK in the install session. */
     fun verifiable(app: StoreApp) = SHA_RE.matches(app.sha256) && app.splits.all { SHA_RE.matches(it.sha256) }
 
-    fun state(installedVersion: Long?, app: StoreApp, test: Boolean = false) = when {
+    fun state(installedVersion: Long?, app: StoreApp) = when {
         installedVersion == null -> State.INSTALL
         installedVersion < app.versionCode -> State.UPDATE
         installedVersion > app.versionCode -> State.DOWNGRADE
-        test -> State.REINSTALL
         else -> State.OPEN
     }
 
@@ -92,14 +92,13 @@ object AppStore {
       } catch (_: Throwable) { null }
     }
 
-    /** Blocking. An absent test catalog means there are no test builds. */
-    fun fetchCatalog(ctx: Context, name: String = "apps.json"): List<StoreApp> {
+    /** Blocking. */
+    fun fetchCatalog(ctx: Context): List<StoreApp> {
         val credential = bearer(ctx) ?: error("store access missing")
-        val address = url(name) ?: error("store not configured")
+        val address = url("apps.json") ?: error("store not configured")
         val conn = Updater.open(address, credential)
         return try {
             val code = conn.responseCode
-            if (code == 404 && name == "test.json") return emptyList()
             if (code == 401 && Edition.PUBLIC) {
                 StoreKey.clear(ctx, credential)
                 throw StoreKeyRefused()

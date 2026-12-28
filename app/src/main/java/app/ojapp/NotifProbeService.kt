@@ -42,7 +42,12 @@ class NotifProbeService : NotificationListenerService() {
         OwnDock.sync(this) // plan 103: before Dock.onStart, so a hidden car dock sees our dock
         Dock.onStart(this) // #52: after the bubble is up
         TripRecorder.resume(this)
-        try { activeNotifications?.forEach { handle(it, "posted") } } catch (_: Throwable) {}
+        try {
+            activeNotifications?.let { active ->
+                NavState.reconcile(active.map { it.key })
+                active.forEach { handle(it, "posted") }
+            }
+        } catch (_: Throwable) {}
         try {
             if (receiver == null) { // onListenerConnected fires on every rebind: register once
                 val r = object : BroadcastReceiver() {
@@ -53,15 +58,14 @@ class NotifProbeService : NotificationListenerService() {
                             return
                         }
                         val now = SystemClock.elapsedRealtime()
-                        val echo = try { if (i.action == TbtProto.ACTION && code != 201) TbtProto.takeOwn(code, now) else null } catch (_: Throwable) { null }
-                        val own = try { code == 201 && !TbtProto.isForeign(i.getStringExtra("CURRENT_ROAD")) } catch (_: Throwable) { false }
-                        if (!own && echo != false) try { append(CarProbe.describeIntent(c, i)) } catch (_: Throwable) {} // our own 250 ms frames would flood the log
+                        val own = try { if (code == 201) !TbtProto.isForeign(i.getStringExtra("CURRENT_ROAD")) else i.hasExtra(TbtProto.OWN) } catch (_: Throwable) { false }
+                        if (!own || code != 201 && i.getBooleanExtra(TbtProto.OWN, true)) try { append(CarProbe.describeIntent(c, i)) } catch (_: Throwable) {} // our own 250 ms frames would flood the log
                         try {
-                            if (i.action == TbtProto.ACTION) when (code) { // only turbodog frames drive the latch
-                                201 -> if (TbtProto.isForeign(i.getStringExtra("CURRENT_ROAD"))) { CardTest.foreignAt = now; CardTest.foreignLastAt = now; CardTest.foreignOpen = true }
-                                202 -> if (echo == null) { CardTest.foreignLastAt = now; CardTest.foreignOpen = true }
-                                203 -> if (echo == null) { CardTest.foreignLastAt = now; CardTest.foreignOpen = false }
-                                else -> if (echo == null) CardTest.foreignLastAt = now
+                            if (i.action == TbtProto.ACTION && !own) when (code) { // only turbodog frames drive the latch
+                                201 -> { CardTest.foreignAt = now; CardTest.foreignLastAt = now; CardTest.foreignOpen = true }
+                                202 -> { CardTest.foreignLastAt = now; CardTest.foreignOpen = true }
+                                203 -> { CardTest.foreignLastAt = now; CardTest.foreignOpen = false }
+                                else -> CardTest.foreignLastAt = now
                             }
                         } catch (_: Throwable) {}
                     }

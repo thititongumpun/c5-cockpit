@@ -40,13 +40,14 @@ object ChargeLog {
     private fun savedOff(c: Context): Pair<Long, Double>? = store(c).let { if (it.contains("off_ms")) it.getLong("off_ms", 0) to it.getFloat("off_pct", 0f).toDouble() else null }
     private fun dropOff(c: Context) = store(c).edit().remove("off_ms").remove("off_pct").apply()
 
-    /** At READY: compare [soc] with the saved car-off value and store a charge when there is one. The snapshot is used once. */
-    fun onReady(c: Context, soc: Double?) {
-        if (soc == null) return
+    /** At READY: compare [soc] with the saved car-off value and store a charge when there is one (returned). The snapshot is used once. */
+    fun onReady(c: Context, soc: Double?): Charge? {
+        if (soc == null) return null
         val off = savedOff(c)
         dropOff(c)
-        val e = entry(off, System.currentTimeMillis() to soc) ?: return
+        val e = entry(off, System.currentTimeMillis() to soc) ?: return null
         store(c).edit().putString("charges", encode(add(charges(c), e))).apply()
         ProbeLog.post(c, "trip", linkedMapOf("what" to "charge", "from" to e.fromPct, "to" to e.toPct, "kwh" to e.kwh))
+        return e
     }
 }

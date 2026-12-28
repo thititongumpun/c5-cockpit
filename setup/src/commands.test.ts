@@ -84,7 +84,7 @@ describe("grant checks", () => {
     const req = "    requested permissions:\n      android.permission.ACCESS_FINE_LOCATION\n      android.permission.WRITE_SECURE_SETTINGS\n    install permissions:\n";
     const before = req + "      runtime permissions:\n        android.permission.ACCESS_FINE_LOCATION: granted=false, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]";
     const after = req + "      android.permission.WRITE_SECURE_SETTINGS: granted=true\n      runtime permissions:\n        android.permission.ACCESS_FINE_LOCATION: granted=true, flags=[ USER_SENSITIVE_WHEN_GRANTED|USER_SENSITIVE_WHEN_DENIED]";
-    const [loc, secure] = by("dumpsys package app.ojapp"), [microg] = by("dumpsys package app.revanced.android.gms", true);
+    const [loc, secure] = by("dumpsys package app.ojapp"), [microg] = by("dumpsys package app.morphe.android.gms", true);
     expect([loc.ok(before), secure.ok(before), microg.ok(before)]).toEqual([false, false, false]);
     expect([loc.ok(after), secure.ok(after), microg.ok(after)]).toEqual([true, true, true]);
   });

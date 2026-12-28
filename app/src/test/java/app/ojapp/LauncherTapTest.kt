@@ -46,7 +46,7 @@ class LauncherTapTest {
     }
 
     @Test fun homeNav() {
-        assertEquals("google.navigation:q=13.8,100.5&mode=d", LauncherTap.homeNav("$L:id/iv_nav_home", "13.8,100.5"))
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=13.800000,100.500000&travelmode=driving&dir_action=navigate", LauncherTap.homeNav("$L:id/iv_nav_home", "13.8,100.5"))
         assertNull(LauncherTap.homeNav("$L:id/iv_nav_home", null))
         assertNull(LauncherTap.homeNav("$L:id/cl_nav_bg", "13.8,100.5"))
     }

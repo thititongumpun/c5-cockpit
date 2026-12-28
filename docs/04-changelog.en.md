@@ -2,9 +2,22 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
 
+## 0.2.29974300: All Google apps use MicroG 8
+
+28 Dec 2026 · latest version
+
+### Improved
+
+- **MicroG 8** The new Google Maps, YouTube, YouTube Music and speech use MicroG 8. If it is missing, the C5 Store tells you to install it first. You may have to sign in to Google once more
+- **One Google Maps** The version made for cars (Maps Automotive). Install it and check that it works, then remove the old Google Maps and MicroG 7
+
+### Fixed
+
+- **Turn card stuck after navigation ended** Sometimes, after the car had slept, the driver's screen kept the old turn and the gauge map was gone
+
 ## 0.2.29951182: Junction picture fills the map
 
-12 Dec 2026 · latest version
+12 Dec 2026
 
 ### Improved
 

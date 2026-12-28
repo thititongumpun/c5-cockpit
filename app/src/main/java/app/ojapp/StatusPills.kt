@@ -17,6 +17,7 @@ object StatusPills {
     // bright tones: small icons on the car's black status bar (owner 2026-11-24: green off, yellow on)
     private const val AMBER = 0xFFFFC400.toInt()
     private const val GREEN = 0xFF3DDC84.toInt()
+    private const val WHITE = 0xFFFFFFFF.toInt()
     private const val RED = 0xFFFF5252.toInt()
     private const val GRAY = 0xFF80868B.toInt()
     private var root: LinearLayout? = null
@@ -25,7 +26,7 @@ object StatusPills {
     private var wifiName: android.widget.TextView? = null
     private var tire: ImageView? = null
     private var tireNo: android.widget.TextView? = null
-    private var lastTire: Int? = null
+    @Volatile var lastTire: Int? = null; private set // read by the owner tyre dialog, so both show the same warning
     private var wm: WindowManager? = null
     private var msg: android.widget.TextView? = null
     private var arrive: android.widget.TextView? = null
@@ -49,31 +50,20 @@ object StatusPills {
         return true
     }
 
-    /** Battery % at the destination (#73) left of the feedback line; null hides it. Any thread. */
-    fun arrival(trip: String?, pct: Int?) = h.post {
-        val t = arrive ?: return@post
-        val text = arrivalText(trip, pct)
-        if (text == null) { t.visibility = android.view.View.GONE; return@post }
-        val sb = android.text.SpannableStringBuilder(text)
-        if (pct != null) {
-            sb.setSpan(android.text.style.ForegroundColorSpan(arrivalColor(pct)), text.length - arrivalPart(pct).length, text.length, 0)
-        }
-        t.setTextColor(GREEN)
-        t.text = sb
-        t.visibility = android.view.View.VISIBLE
+    /** Remaining trip distance left of the feedback line, straight from the active Maps notification (Automotive or phone),
+     *  so it stays right with another app in front and needs no GPS fix. Posted: [NavState.set] runs on the listener thread. */
+    private val render = Runnable {
+        val t = arrive ?: return@Runnable
+        val d = distanceText(NavState.current)
+        t.text = d.orEmpty()
+        t.visibility = if (d == null) android.view.View.GONE else android.view.View.VISIBLE
     }
+    private val navListener: () -> Unit = { h.post(render) }
 
-    /** `14 กม. · 17:01 · ~62%`; trip text missing keeps the old `ถึง ~62%`; both missing = null (hidden). The `~N%` part is always last. */
-    fun arrivalText(trip: String?, pct: Int?): String? = when {
-        trip != null && pct != null -> "$trip · ${arrivalPart(pct)}"
-        trip != null -> trip
-        pct != null -> if (pct < 0) arrivalPart(pct) else "ถึง ~$pct%"
-        else -> null
-    }
-
-    private fun arrivalPart(pct: Int) = if (pct < 0) "ไปไม่ถึง" else "~$pct%"
-    /** Plan 109: green >= 30, amber 15..29, red below (negative = cannot reach). */
-    fun arrivalColor(pct: Int) = when { pct < 15 -> RED; pct < 30 -> AMBER; else -> GREEN }
+    /** "36 นาที · 14 กม. · จะมาถึง 17:01 น." -> "14 กม." (Maps' own units); null without a trip, while rerouting or on unparsable text.
+     *  Never the title: that is the distance to the next turn. */
+    fun distanceText(s: NavState.Snap): String? =
+        if (!s.active || s.rerouting) null else TurnText.tripLine(s.sub)?.substringBefore(" · ")
 
     /** #105: 24 h time for the status row. Locale.US on purpose: a Thai locale may give Thai digits on some ROMs. */
     fun clockText(ms: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): String =
@@ -102,6 +92,52 @@ object StatusPills {
         val (t, c, n) = tireLook(lastTire)
         paint(tire, t, c)
         tireNo?.apply { text = n; visibility = if (n.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE }
+    }
+
+    /** Owner only: cloud pressures, front row above rear, never coloured by value (the OEM tyre icon is the warning).
+     *  owner 2026-12-17: GREEN only when latest (fetched OK this attach, <= STALE_MS, not future); white otherwise, no "old" word on screen. */
+    data class Pressure(val grid: String, val note: String, val color: Int, val desc: String)
+    fun pressureLook(s: OwnerTpms.Snap?, u: OwnerTpms.Unit, now: Long, failed: Boolean, verified: Boolean): Pressure {
+        if (s == null) return Pressure("— —\n— —", "ลมยาง ${if (failed) "ดึงไม่ได้" else "ไม่มีข้อมูล"}", WHITE, "ลมยาง ไม่มีข้อมูล")
+        val v = s.kpa.map { TpmsPanel.value(it, u).first }
+        val old = TpmsPanel.stale(s, now)
+        val future = s.at > now + 60_000
+        val flag = when { future -> "เช็กเวลา"; failed -> "ดึงไม่ได้"; else -> null } // age shows as colour; desc keeps it spoken
+        val desc = "ลมยาง หน้า ${v[0]} ${v[1]} หลัง ${v[2]} ${v[3]} ${u.label}" +
+            (if (future) " เช็กเวลา" else if (old) " ข้อมูลเก่า" else "") + (if (failed) " ดึงไม่ได้" else "")
+        return Pressure("${v[0]} ${v[1]}\n${v[2]} ${v[3]}", u.label + (flag?.let { " $it" } ?: ""), if (old || future || failed || !verified) WHITE else GREEN, desc)
+    }
+
+    internal fun fetchFailed(result: OwnerTpms.Res, hasCache: Boolean) =
+        result is OwnerTpms.Res.Err || (result == OwnerTpms.Res.None && hasCache)
+
+    private var psi: android.widget.TextView? = null
+    private var psiNote: android.widget.TextView? = null
+    private var psiFailed = false
+    private var psiVerified = false // a fetch succeeded since attach; the cache alone is not proof it is latest
+    private var psiBusy = false
+    private var psiPrefs: android.content.SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private const val POLL_MS = 5 * 60_000L
+
+    private fun applyPressure() {
+        val g = psi ?: return
+        val p = pressureLook(OwnerTpms.cached(g.context), OwnerTpms.unit(g.context), System.currentTimeMillis(), psiFailed, psiVerified)
+        g.text = p.grid; g.setTextColor(p.color); g.contentDescription = p.desc
+        psiNote?.apply { text = p.note; setTextColor(p.color) }
+    }
+
+    /** Fetch on attach, then every 5 min while attached; one fetch at a time, off the main thread; a result after detach is dropped. */
+    private val poll = object : Runnable {
+        override fun run() {
+            val app = psi?.context ?: return
+            h.removeCallbacks(this); h.postDelayed(this, POLL_MS)
+            if (psiBusy) return
+            psiBusy = true
+            Thread({
+                val r = OwnerTpms.fetch(app)
+                h.post { psiBusy = false; if (psi != null) { psiFailed = fetchFailed(r, OwnerTpms.cached(app) != null); psiVerified = !psiFailed && r !is OwnerTpms.Res.None; applyPressure() } }
+            }, "tpms-poll").start()
+        }
     }
 
     private fun icon(c: Context, res: Int) = ImageView(c).apply { setImageResource(res) }
@@ -144,6 +180,28 @@ object StatusPills {
             addView(wn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 6 })
             addView(ti, LinearLayout.LayoutParams(40, 40).apply { leftMargin = 22 })
             addView(tn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 6 })
+            if (!Edition.PUBLIC) {
+                // owner 2026-12-17: 2x2 pressures in two tight 21 px lines (~44 px, PRODUCT.md text >= 21 sp); the long message gives up width
+                // so the clock stays inside the 1720 px visible row (worst case: distance, SSID 240, wheels 1 2 3 4, note 200)
+                t.maxWidth = 700
+                val g = android.widget.TextView(app).apply {
+                    textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; includeFontPadding = false // digits only
+                    maxLines = 2; gravity = Gravity.CENTER; setLineSpacing(0f, 0.9f); fontFeatureSettings = "tnum"
+                }
+                val n = android.widget.TextView(app).apply {
+                    textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = 200
+                }
+                // Keep both lines legible over light apps as well as the dark OEM bar.
+                addView(LinearLayout(app).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    background = Ui.box(0xD015191E.toInt(), 10)
+                    setPadding(10, 0, 10, 0)
+                    addView(g, LinearLayout.LayoutParams(-2, -2))
+                    addView(n, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 10 })
+                }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 14 })
+                psi = g; psiNote = n
+            }
             addView(ck, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = 22 })
         }
         // full width, content right-aligned: a WRAP_CONTENT overlay is capped at config_prefDialogWidth (580 px on the car),
@@ -156,20 +214,28 @@ object StatusPills {
             gravity = Gravity.TOP or Gravity.END; x = 200; y = 15
         }
         val m = app.getSystemService(WindowManager::class.java)
-        try { m.addView(r, lp) } catch (_: Throwable) { return }
+        try { m.addView(r, lp) } catch (_: Throwable) { psi = null; psiNote = null; return }
         root = r; dms = d; wifi = w; wifiName = wn; tire = ti; tireNo = tn; wm = m; msg = t; arrive = ar; clock = ck
         val rc = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, i: android.content.Intent) {
                 clock?.apply { text = clockText(System.currentTimeMillis()); contentDescription = "เวลา $text" }
+                applyPressure() // the cache turns old with time, no fetch needed
             }
         }
         app.registerReceiver(rc, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_TIME_TICK); addAction(android.content.Intent.ACTION_TIME_CHANGED); addAction(android.content.Intent.ACTION_TIMEZONE_CHANGED)
         })
         tick = rc; tickCtx = app
+        NavState.listeners.addIfAbsent(navListener); render.run()
         update(DmsAuto.status)
         WifiWatch.last?.let { (on, ssid) -> wifi(on, ssid) } ?: paint(w, "Wi-Fi …", GRAY)
         applyTire()
+        if (psi != null) {
+            // unit picked in the tyre dialog, or a snapshot it fetched: redraw at once (main thread, apply() notifies there)
+            val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, k -> if (k == "snap") { psiFailed = false; psiVerified = true }; applyPressure() }
+            OwnerTpms.p(app).registerOnSharedPreferenceChangeListener(l); psiPrefs = l // strong ref: prefs keep listeners weakly
+            psiFailed = false; psiVerified = false; applyPressure(); poll.run()
+        }
         MicrogCheck.warningText(MicrogCheck.last)?.let { say(it, "!", RED, 12_000L, textColor = RED) }
     }
 
@@ -184,6 +250,10 @@ object StatusPills {
     }
 
     fun detach() {
+        NavState.listeners.remove(navListener); h.removeCallbacks(render)
+        h.removeCallbacks(poll)
+        psiPrefs?.let { l -> tickCtx?.let { OwnerTpms.p(it).unregisterOnSharedPreferenceChangeListener(l) } }
+        psiPrefs = null; psi = null; psiNote = null
         root?.let { v -> try { wm?.removeView(v) } catch (_: Throwable) {} }
         tick?.let { r -> try { tickCtx?.unregisterReceiver(r) } catch (_: Throwable) {} }
         tick = null; tickCtx = null; clock = null

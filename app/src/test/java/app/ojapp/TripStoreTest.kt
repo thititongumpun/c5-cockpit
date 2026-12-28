@@ -145,6 +145,13 @@ class TripStoreTest {
         assertEquals(15.0, old.first, 0.01)
     }
 
+    @Test fun kmPerPct_onlyFromEnoughTrips() {
+        assertEquals(4.07, TripStore.kmPerPct(TripStore.learnedAvg(listOf(lt(1, 10.0, 15.0), lt(2, 20.0, 15.0))))!!, 1e-9) // 61.05 / 15
+        assertNull(TripStore.kmPerPct(TripStore.learnedAvg(listOf(lt(1, 15.0, 15.0))))) // under 20 km
+        assertNull(TripStore.kmPerPct(TripStore.learnedAvg(listOf(lt(1, 22.0, 10.0))))) // 3.6 % used
+        assertNull(TripStore.kmPerPct(null))
+    }
+
     @Test fun planAvg() {
         assertEquals(15.0, TripStore.planAvg(null, 15.0, 0.0)!!, 0.0)
         assertEquals(12.0, TripStore.planAvg(12.0 to 1.0, 20.0, 0.0)!!, 0.0)

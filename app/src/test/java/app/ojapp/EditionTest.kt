@@ -6,6 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EditionTest {
+    @Test fun storeHasNoTestChannelRow() {
+        assertFalse(OwnerRow.values().any { it.name == "STORE_TEST" })
+    }
+
     @Test fun publicHidesEveryOwnerRow() {
         OwnerRow.entries.forEach { assertFalse(it.name, Edition.shows(it, public = true)); assertTrue(it.name, Edition.shows(it, public = false)) }
     }

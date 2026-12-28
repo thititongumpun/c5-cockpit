@@ -1,11 +1,9 @@
 package app.ojapp
 
-import android.annotation.SuppressLint
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.location.LocationManager
 import android.media.session.MediaSessionManager
 import android.net.Uri
 import android.os.Handler
@@ -266,14 +264,19 @@ object VoiceTools {
             }
             is Cmd.TripGo -> {
                 val t = lastTrip?.takeIf { System.currentTimeMillis() - it.at < 12 * 3600_000L } ?: return done("ยังไม่มีแผนการเดินทาง ให้ถามเส้นทางก่อน")
+                TripResume.onTripGo(c, cmd.stop)
+                if (!cmd.stop) TripResume.onGoTo(c, t.lat, t.lon)
                 // number: a trip_stops pick when that list exists, else the stop number (จุดที่ N) from trip_plan
-                val s = (if (cmd.stop && cmd.number != null) (t.choices.ifEmpty { t.legs.map { it.stop } }).getOrNull(cmd.number - 1)
-                    else t.legs.firstOrNull()?.stop)?.dc
+                val sa = if (cmd.stop && cmd.number != null) (t.choices.ifEmpty { t.legs.map { it.stop } }).getOrNull(cmd.number - 1)
+                    else t.legs.firstOrNull()?.stop
+                val s = sa?.dc
                 val g = t.hit
                 when {
                     cmd.stop && cmd.number != null && s == null -> done("ไม่มีสถานีที่ ${cmd.number}")
                     cmd.stop && s != null -> {
                         EvStations.log(c, linkedMapOf("nav" to s.name, "lat" to s.lat, "lon" to s.lon, "by" to "trip"))
+                        if (sa != null && t.lenM > sa.atM) TripResume.save(c, TripResume.Pending(t.name, t.lat, t.lon, t.saved, t.home, t.hit?.id,
+                            t.hit?.addr.orEmpty(), s.lat, s.lon, t.lenM - sa.atM, t.avg, System.currentTimeMillis()))
                         done(nav(c, "%.6f,%.6f".format(Locale.US, s.lat, s.lon), s.name, cmd.noTolls) { RouteLine.setDest(c, s.lat, s.lon, "ev", cmd.noTolls) })
                     }
                     t.saved -> done(nav(c, "%.6f,%.6f".format(Locale.US, t.lat, t.lon), t.name, cmd.noTolls) { RouteLine.setDest(c, t.lat, t.lon, if (t.home) "home" else "voice", cmd.noTolls) })
@@ -410,9 +413,15 @@ object VoiceTools {
      *  [hit] = a Google place; neither = Maps searches [name]. */
     private class Trip(val name: String, val lat: Double, val lon: Double, val saved: Boolean, val home: Boolean,
                        val hit: RouteLine.GeoHit?, val legs: List<TripPlan.Leg>, val at: Long,
-                       val along: List<TripPlan.Along>, val soc: Double?, val avg: Double,
+                       val along: List<TripPlan.Along>, val soc: Double?, val avg: Double, val lenM: Double,
                        @Volatile var choices: List<TripPlan.Along> = emptyList())
     @Volatile private var lastTrip: Trip? = null
+
+    /** [TripResume]: the plan kept on disk becomes [lastTrip] again, so trip_go stop=false ("ไปต่อ") goes to its destination. */
+    internal fun restoreTrip(p: TripResume.Pending) {
+        lastTrip = Trip(p.name, p.lat, p.lon, p.saved, p.home, p.placeId?.let { RouteLine.GeoHit(p.name, p.lat, p.lon, "google", 0, it, p.addr) },
+            emptyList(), System.currentTimeMillis(), emptyList(), null, p.avg, p.restM)
+    }
 
     private class Pt(val name: String, val lat: Double, val lon: Double, val hit: RouteLine.GeoHit?)
 
@@ -436,7 +445,73 @@ object VoiceTools {
         val (pt, err) = resolve(c, dest, from)
         pt ?: return err!!
         val saved = pt.hit == null && (dest == null || Prefs.places(c).any { RouteLine.norm(pt.name) in it.names })
-        return tripPlanTo(c, pt.name, pt.lat, pt.lon, saved, dest == null, pt.hit)
+        TripResume.onNewPlan(c)
+        return tripPlanTo(c, pt.name, pt.lat, pt.lon, saved, dest == null, pt.hit, roundTrip = true)
+    }
+
+    /** Home leg Worker call: 2 s to connect + 2 s to read, so it never adds more than ~4 s; a slow answer drops the home line. */
+    const val HOME_CONNECT_MS = 2_000
+    const val HOME_READ_MS = 2_000
+    @Volatile private var homeCache: Pair<String, Int>? = null // destination>home key -> route metres: asking again on the trip costs no call
+
+    /** Cache key: points rounded to ~10 m, so the same destination asked again (or a re-resolved pin) hits. */
+    internal fun homeKey(lat: Double, lon: Double, home: DoubleArray) = "%.4f,%.4f>%.4f,%.4f".format(Locale.US, lat, lon, home[0], home[1])
+    internal fun cachedHome(cache: Pair<String, Int>?, key: String): Int? = cache?.takeIf { it.first == key }?.second
+
+    private fun homePoint(c: Context) = Prefs.home(c)?.split(",")?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 2 }?.toDoubleArray()
+
+    /** Blocking: (route metres from the point to Home, error). One Worker /route, cached; (null, null) without Home or within 500 m of it. */
+    private fun homeM(c: Context, lat: Double, lon: Double): Pair<Int?, String?> {
+        val h = homePoint(c) ?: return null to null
+        if (RouteLine.dist(lat, lon, h[0], h[1]) < 500) return null to null
+        val key = homeKey(lat, lon, h)
+        cachedHome(homeCache, key)?.let { return it to null }
+        fun ll(v: Double) = "%.5f".format(Locale.US, v)
+        val (body, err) = RouteLine.workerGet("/route", "from=${ll(lat)},${ll(lon)}&to=${ll(h[0])},${ll(h[1])}", HOME_CONNECT_MS, HOME_READ_MS)
+        val m = body?.let(RouteLine::parse)?.len?.roundToInt() ?: return null to (err ?: "no_route")
+        homeCache = key to m
+        return m to null
+    }
+
+    /** [homeM] on its own thread; the socket timeouts do not cover DNS, so the wait itself is capped too. */
+    private fun startHome(c: Context, lat: Double, lon: Double) = android.os.SystemClock.elapsedRealtime() to
+        java.util.concurrent.CompletableFuture.supplyAsync { runCatching { homeM(c, lat, lon) }.getOrElse { null to it.javaClass.simpleName } }
+
+    /** Waits at most [HOME_CONNECT_MS] + [HOME_READ_MS] from the start; a dropped home leg logs `roundtrip_miss`. */
+    private fun awaitHome(c: Context, started: Pair<Long, java.util.concurrent.CompletableFuture<Pair<Int?, String?>>>): Int? {
+        val (t0, f) = started
+        val left = HOME_CONNECT_MS + HOME_READ_MS - (android.os.SystemClock.elapsedRealtime() - t0)
+        val (m, err) = try { f.get(left.coerceAtLeast(0), java.util.concurrent.TimeUnit.MILLISECONDS) }
+            catch (t: Throwable) { null to (if (t is java.util.concurrent.TimeoutException) "timeout" else t.javaClass.simpleName) }
+        if (m == null && err != null)
+            ProbeLog.post(c, "voice", linkedMapOf("what" to "roundtrip_miss", "err" to err, "ms" to android.os.SystemClock.elapsedRealtime() - t0))
+        return m
+    }
+
+    /** Blocking, at most ~4 s: " ขับกลับบ้านต่อ…" for the point, or "" (no Home, home itself, no arrival %, no route in time). */
+    private fun roundTrip(c: Context, lat: Double, lon: Double, destM: Int, destPct: Double?, avg: Double?): String {
+        if (destPct == null || avg == null || !roundTripOk(homePoint(c), lat, lon, destPct, avg)) return ""
+        return homeLeg(c, destM, awaitHome(c, startHome(c, lat, lon)), destPct, avg)
+    }
+
+    private fun homeLeg(c: Context, destM: Int, homeM: Int?, destPct: Double, avg: Double): String {
+        homeM ?: return ""
+        val homePct = TripStore.arrivalPct(destPct, homeM, avg) ?: return ""
+        ProbeLog.post(c, "voice", linkedMapOf("what" to "roundtrip", "destM" to destM, "homeM" to homeM, "destPct" to destPct.roundToInt(), "homePct" to homePct.roundToInt()))
+        return " " + TripPlan.homeLine(homePct, homeM.toDouble(), avg)
+    }
+
+    /** Round trip only with a Home point, a destination 500 m or more from it, and a usable arrival % and average. */
+    internal fun roundTripOk(home: DoubleArray?, lat: Double, lon: Double, destPct: Double?, avg: Double?) =
+        home != null && destPct != null && destPct >= 0 && avg != null && RouteLine.dist(lat, lon, home[0], home[1]) >= 500
+
+    /** Skip-the-stop shadow mode: logged only, never spoken. */
+    private fun scenario(c: Context, soc: Double, route: RouteLine.Route) {
+        val factor = TripEnergy.learn(TripRecorder.trips(c)) // the cache is empty until a trip runs
+        val sc = TripPlan.scenario(soc, route.len, route.limits.maxOfOrNull { it.kmh }, factor)
+        ProbeLog.post(c, "plan", linkedMapOf("what" to "scenario", "band" to sc.band, "coverage" to sc.coverageKm.roundToInt(),
+            "lenM" to route.len.roundToInt(), "soc" to soc.roundToInt(), "predicted" to sc.predicted?.roundToInt(), "reserve" to sc.reserve.roundToInt(),
+            "skip_ok" to sc.predicted?.let { sc.skipOk }, "factor" to factor?.value))
     }
 
     /** Plan 090: km / time / battery left, never starts Maps. */
@@ -454,7 +529,16 @@ object VoiceTools {
             val pct = TripStore.arrivalPct(TripRecorder.socNow, maps.second, TripRecorder.planAvg)?.roundToInt()
             val eta = TurnText.tripLine(snap.sub)?.substringAfter(" · ", "")?.ifEmpty { null }
             ProbeLog.post(c, "voice", linkedMapOf("what" to "distance", "src" to "maps", "remain" to maps.second, "sec" to maps.first, "pct" to pct))
-            return done(distanceLine(null, maps.second, maps.first.takeIf { it > 0 }, eta, pct))
+            val line = distanceLine(null, maps.second, maps.first.takeIf { it > 0 }, eta, pct)
+            // OJApp's point must fit Maps' remaining km, so a stale destination never gives a confident wrong home leg
+            val car = RouteLine.lastFix ?: EvStations.liveLat?.let { la -> EvStations.liveLon?.let { doubleArrayOf(la, it) } }
+            val to = RouteLine.destPoint?.takeIf { car != null && headingHome(maps.second, RouteLine.dist(car[0], car[1], it[0], it[1])) }
+            if (toHome || to == null || pct == null) return done(line)
+            Thread {
+                val more = runCatching { roundTrip(c, to[0], to[1], maps.second, pct.toDouble(), TripRecorder.planAvg) }.getOrDefault("")
+                h.post { done(line + more) }
+            }.start()
+            return
         }
         if (dest == null) return done("ตอนนี้ไม่ได้นำทางอยู่ ถามว่าไปที่ไหนได้ค่ะ")
         Thread {
@@ -472,7 +556,8 @@ object VoiceTools {
                             val pct = TripStore.arrivalPct(TripRecorder.socNow, len, TripRecorder.planAvg)?.roundToInt()
                             val eta = if (sec > 0) java.text.SimpleDateFormat("H:mm", Locale.US).format(java.util.Date(System.currentTimeMillis() + sec * 1000L)) else null
                             ProbeLog.post(c, "voice", linkedMapOf("what" to "distance", "src" to "route", "remain" to len, "sec" to sec, "pct" to pct))
-                            distanceLine(pt.name, len, sec.takeIf { it > 0 }, eta, pct)
+                            distanceLine(pt.name, len, sec.takeIf { it > 0 }, eta, pct) +
+                                if (home) "" else runCatching { roundTrip(c, pt.lat, pt.lon, len, pct?.toDouble(), TripRecorder.planAvg) }.getOrDefault("")
                         }
                     }
                 }
@@ -498,29 +583,36 @@ object VoiceTools {
     }
 
     /** Blocking: route to a known point, stations along it, the plan; stores [lastTrip] (also used by LowBattAlert, plan 077). */
-    internal fun tripPlanTo(c: Context, name: String, lat: Double, lon: Double, saved: Boolean, home: Boolean, hit: RouteLine.GeoHit?): String {
+    internal fun tripPlanTo(c: Context, name: String, lat: Double, lon: Double, saved: Boolean, home: Boolean, hit: RouteLine.GeoHit?, roundTrip: Boolean = false): String {
         val from = RouteLine.lastFix ?: EvStations.liveLat?.let { la -> EvStations.liveLon?.let { doubleArrayOf(la, it) } } ?: return "ยังไม่รู้ตำแหน่งรถ"
         fun ll(v: Double) = "%.5f".format(Locale.US, v)
+        // the home leg needs only the destination: it runs beside the plan's own calls, so it adds no wait
+        val homeF = if (roundTrip && !home) startHome(c, lat, lon) else null
         val (body, err) = RouteLine.workerGet("/route", "from=${ll(from[0])},${ll(from[1])}&to=${ll(lat)},${ll(lon)}")
         val route = body?.let(RouteLine::parse) ?: return "วางแผนไม่ได้: ${err ?: "ไม่มีเส้นทาง"}"
         val sec = try { JSONObject(body).optInt("sec") } catch (_: Throwable) { 0 }
         val ptsJson = "{\"pts\":${RouteLine.toJs((0 until route.size).map { doubleArrayOf(route.lat[it], route.lon[it]) })}}"
-        val google = RouteLine.workerPost("/ev/along", ptsJson, 8_000).first?.let(TripPlan::parseGoogle).orEmpty()
-        val all = TripPlan.stations(c)
-        val kml = TripPlan.along(route, all)
-        val along = TripPlan.merge(google, kml)
+        val (gBody, gErr) = RouteLine.workerPost("/ev/along", ptsJson, 8_000)
+        val google = gBody?.let(TripPlan::parseGoogle).orEmpty()
+        val along = TripPlan.dedupe(google)
         val soc = TripRecorder.socNow
         val avg = TripPlan.avgFor(TripRecorder.avgNow)
         val plan = soc?.let { fillAddr(c, TripPlan.planStops(it, avg, route.len, along)) }
-        lastTrip = Trip(name, lat, lon, saved, home, hit, plan?.legs.orEmpty(), System.currentTimeMillis(), along, soc, avg)
+        lastTrip = Trip(name, lat, lon, saved, home, hit, plan?.legs.orEmpty(), System.currentTimeMillis(), along, soc, avg, route.len)
         ProbeLog.post(c, "voice", linkedMapOf("what" to "trip", "dest" to name, "lenM" to route.len.roundToInt(), "sec" to sec, "soc" to soc, "avg" to avg,
             "arrive" to plan?.arrivePct?.roundToInt(), "reachable" to plan?.reachable,
             "legs" to plan?.legs?.map { linkedMapOf("name" to it.stop.dc.name, "atM" to it.stop.atM.roundToInt(), "pct" to it.pctAtStop.roundToInt(), "to" to it.chargeTo, "prov" to it.stop.dc.prov) },
-            "n" to along.size, "g" to google.size, "k" to kml.size, "list" to all.size))
-        return TripPlan.speak(name, route.len, sec, System.currentTimeMillis(), soc, plan, along.size, java.util.TimeZone.getDefault())
+            "n" to along.size, "g" to google.size, "gerr" to (if (gBody == null) gErr ?: "error" else null)))
+        // No KML fallback any more: a failed station lookup must not read as "no chargers on the way".
+        val noList = if (gBody == null) " โหลดรายชื่อสถานีชาร์จไม่ได้ จุดแวะชาร์จที่บอกอาจไม่ครบ" else ""
+        if (soc != null && plan != null && plan.legs.isNotEmpty()) runCatching { scenario(c, soc, route) }
+        val homeLine = if (homeF != null && plan != null && plan.reachable && roundTripOk(homePoint(c), lat, lon, plan.arrivePct, avg)) runCatching {
+            homeLeg(c, route.len.roundToInt(), awaitHome(c, homeF), plan.arrivePct, avg)
+        }.getOrDefault("") else ""
+        return TripPlan.speak(name, route.len, sec, System.currentTimeMillis(), soc, plan, along.size, java.util.TimeZone.getDefault(), homeLine) + noList
     }
 
-    /** Plan 092: KML-only stops have no address: ask TomTom `/ev` at the stop (station within 300 m), at most 4. Failures leave them empty. */
+    /** Plan 092: a stop without an address: ask TomTom `/ev` at the stop (station within 300 m), at most 4. Failures leave them empty. */
     private fun fillAddr(c: Context, m: TripPlan.Multi): TripPlan.Multi = m.copy(legs = m.legs.mapIndexed { i, l ->
         val d = l.stop.dc
         if (d.addr.isNotEmpty() || i >= 4) return@mapIndexed l
@@ -693,17 +785,11 @@ object VoiceTools {
         return r
     }
 
-    @SuppressLint("MissingPermission") // a missing grant throws SecurityException, caught
-    private fun lastKnown(c: Context): DoubleArray? = RouteLine.lastFix ?: try {
-        val lm = c.getSystemService(LocationManager::class.java)
-        lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }?.let { doubleArrayOf(it.latitude, it.longitude) }
-    } catch (_: SecurityException) { null }
-
     /** find_charger: switch the stations on when off (temporarily), make sure a fetch runs, then [then] with null or why not (main thread, ≤ 15 s). */
     private fun withStations(c: Context, then: (String?) -> Unit) {
         if (!Prefs.evStations(c)) { evTempCtx = c; setEv(c, true) }
         if (evTempCtx != null) { h.removeCallbacks(evTempOff); h.postDelayed(evTempOff, EV_TEMP_MS) }
-        if (EvStations.liveLat == null) lastKnown(c)?.let { EvStations.onLocation(c, it[0], it[1]) } // gauge map off: no fix fed yet
+        if (EvStations.liveLat == null) EvStations.lastKnown(c)?.let { EvStations.onLocation(c, it[0], it[1]) } // gauge map off: no fix fed yet
         EvStations.retryIfNeeded(c)
         var fin = false
         var l: (() -> Unit)? = null
@@ -808,19 +894,24 @@ object VoiceTools {
         else maps(c, placeNavUri(g.lat, g.lon, g.id), "นำทางไป $label") { RouteLine.setDest(c, g.lat, g.lon, "voice") }
     }
 
-    /** Google Maps directions URL that starts guidance to the exact place ([id] = Google place id). Pure, unit-tested. */
-    fun placeNavUri(lat: Double, lon: Double, id: String): String =
+    /** Google Maps directions URL that starts guidance to the exact place ([id] = Google place id) or point.
+     *  Not `google.navigation:q=lat,lon`: Maps Automotive takes some points to the middle of their subdistrict. Pure, unit-tested. */
+    fun placeNavUri(lat: Double, lon: Double, id: String? = null): String =
         "https://www.google.com/maps/dir/?api=1&destination=${"%.6f".format(Locale.US, lat)},${"%.6f".format(Locale.US, lon)}" +
-            "&destination_place_id=${java.net.URLEncoder.encode(id, "UTF-8")}&travelmode=driving&dir_action=navigate"
+            (if (id == null) "" else "&destination_place_id=${java.net.URLEncoder.encode(id, "UTF-8")}") + "&travelmode=driving&dir_action=navigate"
 
-    /** Same intent as the launcher's ⌂ and the EV panel: `google.navigation:q=` to the installed Maps. */
+    /** Same link as the launcher's ⌂ ([navUri]) to the installed Maps. */
     private fun nav(c: Context, q: String, label: String, noTolls: Boolean = false, started: () -> Unit): String {
         placesAskAt = 0 // a navigation started: the place list no longer waits for an answer
         return maps(c, navUri(q, noTolls), "เริ่มนำทางไป $label" + if (noTolls) " แบบเลี่ยงทางด่วน" else "", started)
     }
 
-    /** #111: Maps' `avoid=t` = no tollways. Pure, unit-tested. */
-    fun navUri(q: String, noTolls: Boolean) = "google.navigation:q=$q&mode=d" + if (noTolls) "&avoid=t" else ""
+    /** [q] = "lat,lon" or an encoded name. A point goes through [placeNavUri]; a name has no point, and #111's `avoid=t` (no tollways) has no
+     *  equivalent in the directions URL, so both stay on `google.navigation`. Pure, unit-tested. */
+    fun navUri(q: String, noTolls: Boolean): String {
+        val p = q.split(",").mapNotNull { it.trim().toDoubleOrNull() }
+        return if (!noTolls && p.size == 2) placeNavUri(p[0], p[1]) else "google.navigation:q=$q&mode=d" + if (noTolls) "&avoid=t" else ""
+    }
 
     /** Opens [uri] (`google.navigation:`, `geo:` or an https Maps URL) in the installed Maps; `geo:0,0?q=` searches around the map's view, which follows the car. */
     internal fun maps(c: Context, uri: String, ok: String, started: () -> Unit): String {

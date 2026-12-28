@@ -10,7 +10,8 @@ import java.net.URL
 object Backup {
     /** Device / session state: never written to a backup and never restored from one. */
     val EXCLUDE = setOf("tbtSession", "skippedUpdate", "mapCheckAt", "mapWanted", "serviceMode", "serviceSnapshot",
-        "dockHidden", "hvacPanelHeal", "favOrig", "freeformOrig", "bubbleX2", "bubbleY2")
+        "dockHidden", "hvacPanelHeal", "favOrig", "freeformOrig", "bubbleX2", "bubbleY2",
+        "tgOutbox", "tgParking", "tgParkScrub") // queued Telegram texts may hold a parking link; the opt-in is this car's own consent
     private const val MAX_BYTES = 256 * 1024
     const val STALE_MS = 7 * 24 * 3_600_000L
     private const val PREFS = "ojapp"

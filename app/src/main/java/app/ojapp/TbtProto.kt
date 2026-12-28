@@ -2,7 +2,6 @@ package app.ojapp
 
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 
 /** Frame builders for the cluster turn card + the only place that sends broadcasts. */
 object TbtProto {
@@ -29,23 +28,14 @@ object TbtProto {
     }
     /** "Never happened" for elapsedRealtime stamps (0 would look recent just after boot). */
     const val NEVER = Long.MIN_VALUE / 2
-    // elapsedRealtime stamps
-    private class Sent(val code: Int, val at: Long, val logged: Boolean)
-    private val recent = ArrayList<Sent>() // our non-201 sends, one entry excuses one received echo
-    @Synchronized fun noteSent(code: Int, at: Long, logged: Boolean) { recent.removeAll { !isOwnEcho(at, it.at) }; recent.add(Sent(code, at, logged)) }
-    /** Removes the oldest of our sends with this code still inside the echo window; its logged flag, or null when the frame is not ours. */
-    @Synchronized fun takeOwn(code: Int, now: Long): Boolean? {
-        val s = recent.firstOrNull { it.code == code && isOwnEcho(now, it.at) } ?: return null
-        recent.remove(s); return s.logged
-    }
-    /** A received 202/203 within 2 s of our own send (stamped before sendBroadcast) is our echo, not TurboDog's. */
-    fun isOwnEcho(recvAt: Long, sentAt: Long) = recvAt - sentAt in 0..2000
+    /** On every frame of ours except the 201, which carries [MARK]: a late echo (car 2026-12-28: 2.3 s) must never pass for TurboDog's. Value = write the echo to the log. */
+    const val OWN = "OJAPP_LOG"
+    fun marked(m: Map<String, Any>, log: Boolean): Map<String, Any> = if (m["CODE"] == 201) m else m + (OWN to log)
     fun isForeign(currentRoad: String?) = currentRoad != MARK && currentRoad != MARK_TEST
 
     fun send(ctx: Context, m: Map<String, Any>, log: Boolean = true) {
         val i = Intent(ACTION)
-        m.forEach { (k, v) -> when (v) { is Int -> i.putExtra(k, v); is Long -> i.putExtra(k, v); else -> i.putExtra(k, v as String) } }
-        (m["CODE"] as? Int)?.let { if (it != 201) noteSent(it, SystemClock.elapsedRealtime(), log) } // before send: the echo can arrive first
+        marked(m, log).forEach { (k, v) -> when (v) { is Int -> i.putExtra(k, v); is Long -> i.putExtra(k, v); is Boolean -> i.putExtra(k, v); else -> i.putExtra(k, v as String) } }
         ctx.sendBroadcast(i)
         if (log) try { ProbeLog.append(ctx, ProbeJson.sent(System.currentTimeMillis(), ExtrasJson.extras(m))) } catch (_: Throwable) {}
     }

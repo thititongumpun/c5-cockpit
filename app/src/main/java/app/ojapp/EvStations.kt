@@ -1,6 +1,8 @@
 package app.ojapp
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import org.json.JSONArray
@@ -47,7 +49,7 @@ data class EvStation(
 data class EvAvail(val type: String, val available: Int, val total: Int)
 
 /**
- * Fetches nearby EV charging stations via the Worker's `/ev` proxy when `Prefs.evStations` is on and the gauge map runs.
+ * Fetches nearby EV charging stations via the Worker's `/ev` proxy when `Prefs.evStations` or `Prefs.evMapsBadges` is on and a fix is known (gauge map, or Maps asking BatteryProvider `/ev`).
  * Keeps the last result in memory and refetches when the car moves > 3 km from the last fetch centre.
  */
 object EvStations {
@@ -191,6 +193,43 @@ object EvStations {
         } catch (_: Throwable) { null }
     }
 
+    // ---- Free DC chargers on the Maps badges ----
+
+    /** Free and total DC plugs of one station read at [at] (elapsedRealtime); total 0 = no figure. */
+    class MapFree(val free: Int, val total: Int, val at: Long)
+    private const val MAP_FREE_STATIONS = 3
+    private const val MAP_FREE_GAP_MS = 120_000L // about 30 requests an hour of the Worker's 300 a day
+    private const val MAP_FREE_REFRESH_MS = 300_000L
+    const val MAP_FREE_KEEP_MS = 600_000L
+    private val mapFree = java.util.concurrent.ConcurrentHashMap<String, MapFree>()
+    private var mapFreeAskedAt = 0L
+
+    fun dcFree(list: List<EvAvail>?, at: Long): MapFree =
+        list.orEmpty().filter { it.type != "Type2" }.let { dc -> MapFree(dc.sumOf { it.available }, dc.sumOf { it.total }, at) }
+
+    /** The availability id to ask next: among the nearest DC stations that have one, a new one first, then the oldest figure; null = none due. */
+    fun nextFree(nearestFirst: List<EvStation>, have: Map<String, MapFree>, now: Long): String? =
+        nearestFirst.filter { it.dc }.mapNotNull { it.avail }.distinct().take(MAP_FREE_STATIONS)
+            .filter { id -> have[id].let { it == null || now - it.at >= MAP_FREE_REFRESH_MS } }
+            .minByOrNull { have[it]?.at ?: Long.MIN_VALUE }
+
+    /** What is known now; starts at most one request each [MAP_FREE_GAP_MS] on its own thread, whose answer shows at Maps' next poll. */
+    @Synchronized fun freeForMaps(ctx: Context, nearestFirst: List<EvStation>): Map<String, MapFree> {
+        val now = android.os.SystemClock.elapsedRealtime()
+        mapFree.values.removeAll { now - it.at > MAP_FREE_KEEP_MS }
+        if (mapFreeAskedAt == 0L || now - mapFreeAskedAt >= MAP_FREE_GAP_MS) nextFree(nearestFirst, mapFree, now)?.let { id ->
+            mapFreeAskedAt = now
+            val app = ctx.applicationContext
+            Thread {
+                val got = fetchAvail(id)
+                val f = dcFree(got, android.os.SystemClock.elapsedRealtime())
+                mapFree[id] = f
+                log(app, linkedMapOf("what" to "mapsFree", "avail" to id, "ok" to (got != null), "available" to f.free, "total" to f.total))
+            }.start()
+        }
+        return mapFree
+    }
+
     fun parseStations(jsonText: String): List<EvStation> {
         val trimmed = jsonText.trim()
         val arr = if (trimmed.startsWith("[")) JSONArray(trimmed) else JSONObject(trimmed).optJSONArray("stations") ?: JSONArray()
@@ -284,8 +323,7 @@ object EvStations {
         }
     }
 
-    fun navUri(lat: Double, lon: Double): String =
-        "google.navigation:q=${"%.6f".format(Locale.US, lat)},${"%.6f".format(Locale.US, lon)}&mode=d"
+    fun navUri(lat: Double, lon: Double): String = VoiceTools.placeNavUri(lat, lon)
 
     fun isDcConnector(c: EvConnector): Boolean =
         c.kw >= 43.0 || c.type.equals("CCS", true) || c.type.equals("CHAdeMO", true)
@@ -334,10 +372,47 @@ object EvStations {
         notifyListeners()
     }
 
-    fun onSwitchChanged(ctx: Context, on: Boolean) {
+    /** elapsedRealtime of Maps Automotive's last `/ev` read with its badges switch on (BatteryProvider); 0 = never. */
+    @Volatile var mapsPolledAt = 0L
+    private const val MAPS_POLL_FRESH_MS = 120_000L
+
+    /** Plain: the EV screen wants the list, or the Maps badges do and Maps read them within [MAPS_POLL_FRESH_MS]. */
+    fun wanted(evScreen: Boolean, badges: Boolean, polledAt: Long, now: Long): Boolean =
+        evScreen || (badges && polledAt > 0 && now - polledAt < MAPS_POLL_FRESH_MS)
+
+    fun wanted(c: Context): Boolean =
+        wanted(Prefs.evStations(c), Prefs.evMapsBadges(c), mapsPolledAt, android.os.SystemClock.elapsedRealtime())
+
+    /** Plain: the gauge map's fix while it is under [FIX_FRESH_MS] old, else none (the caller falls back to Android's last known). */
+    fun freshFix(fix: DoubleArray?, fixAt: Long, now: Long): DoubleArray? = fix?.takeIf { fixAt > 0 && now - fixAt < FIX_FRESH_MS }
+    private const val FIX_FRESH_MS = 10_000L
+
+    // During a GPS gap a newer network fix can be kilometres away, triggering a fetch there
+    // and another when GPS resumes. Match the gauge map's one-minute GPS startup window.
+    internal fun preferGps(provider: String?, fixNanos: Long, nowNanos: Long): Boolean =
+        provider == LocationManager.GPS_PROVIDER && fixNanos > 0 && nowNanos - fixNanos in 0L until 60_000_000_000L
+
+    /** GPS under 60 s old first; any other provider (newest by uptime) only when [fallback]. */
+    internal fun <T> pick(fixes: List<T>, provider: (T) -> String?, nanos: (T) -> Long, now: Long, fallback: Boolean): T? =
+        fixes.firstOrNull { preferGps(provider(it), nanos(it), now) }
+            ?: if (fallback) fixes.maxByOrNull(nanos) else null
+
+    /**
+     * Prefer the live gauge fix, then recent Android GPS, then the newest available provider.
+     * [fallback] false: no stale or network fix, so a GPS gap cannot move the list back and forth.
+     */
+    @SuppressLint("MissingPermission") // a missing grant throws SecurityException, caught
+    fun lastKnown(c: Context, fallback: Boolean = true): DoubleArray? = freshFix(RouteLine.lastFix, RouteLine.lastFixAt, android.os.SystemClock.elapsedRealtime()) ?: try {
+        val lm = c.getSystemService(LocationManager::class.java)
+        val fixes = lm.getProviders(true).mapNotNull { lm.getLastKnownLocation(it) }
+        pick(fixes, { it.provider }, { it.elapsedRealtimeNanos }, android.os.SystemClock.elapsedRealtimeNanos(), fallback)
+            ?.let { doubleArrayOf(it.latitude, it.longitude) }
+    } catch (_: SecurityException) { if (fallback) RouteLine.lastFix else null }
+
+    @Synchronized fun onSwitchChanged(ctx: Context, on: Boolean) {
         val app = ctx.applicationContext
         log(app, linkedMapOf("switch" to on))
-        if (!on) {
+        if (!wanted(app)) {
             fixtureMode = false
             lastFailAtMs = 0L
             lastFailLat = null
@@ -356,11 +431,11 @@ object EvStations {
         }
     }
 
-    fun onLocation(ctx: Context, lat: Double, lon: Double) {
+    @Synchronized fun onLocation(ctx: Context, lat: Double, lon: Double) {
         val app = ctx.applicationContext
         liveLat = lat
         liveLon = lon
-        if (!Prefs.evStations(app) || fixtureMode || inFlight) return
+        if (!wanted(app) || fixtureMode || inFlight) return
         val snap = snapshot
         val now = System.currentTimeMillis()
         if (!dueToFetch(snap.state, snap.lastLat, snap.lastLon, lastFailLat, lastFailLon, lastFailAtMs, lat, lon, now)) return
@@ -368,9 +443,9 @@ object EvStations {
     }
 
     /** Retries a failed fetch immediately (e.g. when the user opens the EV screen). */
-    fun retryIfNeeded(ctx: Context) {
+    @Synchronized fun retryIfNeeded(ctx: Context) {
         val app = ctx.applicationContext
-        if (!Prefs.evStations(app) || fixtureMode || inFlight) return
+        if (!wanted(app) || fixtureMode || inFlight) return
         val lat = liveLat ?: return
         val lon = liveLon ?: return
         val snap = snapshot
@@ -444,7 +519,7 @@ object EvStations {
                     val code = conn.responseCode
                     if (code != 200) {
                         recordFailure(lat, lon)
-                        if (Prefs.evStations(app) && !fixtureMode) {
+                        if (wanted(app) && !fixtureMode) {
                             snapshot = snapshot.copy(state = State.ERROR, error = "HTTP $code", version = snapshot.version + 1)
                             notifyListeners()
                         }
@@ -455,7 +530,7 @@ object EvStations {
                     val list = parseStations(body)
                     val now = System.currentTimeMillis()
                     lastFailAtMs = 0L; lastFailLat = null; lastFailLon = null
-                    if (Prefs.evStations(app) && !fixtureMode) {
+                    if (wanted(app) && !fixtureMode) {
                         snapshot = Snapshot(
                             state = if (list.isEmpty()) State.EMPTY else State.OK,
                             stations = list,
@@ -473,14 +548,14 @@ object EvStations {
                 }
             } catch (e: IOException) {
                 recordFailure(lat, lon)
-                if (Prefs.evStations(app) && !fixtureMode) {
+                if (wanted(app) && !fixtureMode) {
                     snapshot = snapshot.copy(state = State.NO_NET, error = e.javaClass.simpleName, version = snapshot.version + 1)
                     notifyListeners()
                 }
                 log(app, linkedMapOf("ok" to false, "err" to e.javaClass.simpleName, "msg" to (e.message ?: "")))
             } catch (t: Throwable) {
                 recordFailure(lat, lon)
-                if (Prefs.evStations(app) && !fixtureMode) {
+                if (wanted(app) && !fixtureMode) {
                     snapshot = snapshot.copy(state = State.ERROR, error = t.javaClass.simpleName, version = snapshot.version + 1)
                     notifyListeners()
                 }

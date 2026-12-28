@@ -546,6 +546,7 @@ object VoiceAssistant {
         }
         flushTurnLog(s)
         log(s.app, "stop", linkedMapOf<String, Any?>("reason" to reason, "peak" to s.peak) + extra)
+        TripResume.onVoiceEnd(s.app, reason)
         // cancel() while still connecting: a queued close would let the Worker open an upstream session for nothing
         try { if (connecting) s.ws?.cancel() else s.ws?.close(1000, reason) } catch (_: Throwable) {}
         s.threads.forEach { try { it.interrupt() } catch (_: Throwable) {} }

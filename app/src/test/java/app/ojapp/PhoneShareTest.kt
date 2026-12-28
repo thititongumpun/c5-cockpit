@@ -37,6 +37,6 @@ class PhoneShareTest {
         val withId = PhoneShare.fresh(body(), null, now)!!
         assertEquals(VoiceTools.placeNavUri(13.9, 100.45, "ChIJabc"), PhoneShare.navUri(withId))
         val coords = PhoneShare.fresh(body(placeId = null), null, now)!!
-        assertEquals("google.navigation:q=13.900000,100.450000&mode=d", PhoneShare.navUri(coords))
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=13.900000,100.450000&travelmode=driving&dir_action=navigate", PhoneShare.navUri(coords))
     }
 }

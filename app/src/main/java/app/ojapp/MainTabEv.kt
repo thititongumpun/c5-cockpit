@@ -179,8 +179,8 @@ internal fun MainActivity.evView() = screen {
             }, lp(232, 66))
         }, lp(-1, 66))
         addView(line {
-            addView(Ui.text(context, "ป้ายสถานี DC บน Google Maps", 22f, p.ink), lp(0, -2, 1f))
-            addView(switch("ป้ายบนแผนที่", true, { Prefs.evMapsBadges(context) }) { on -> Prefs.setEvMapsBadges(context, on) }, lp(232, 66))
+            addView(Ui.text(context, "ป้ายสถานีชาร์จบน Google Maps", 22f, p.ink), lp(0, -2, 1f))
+            addView(switch("ป้ายบนแผนที่", true, { Prefs.evMapsBadges(context) }) { on -> Prefs.setEvMapsBadges(context, on); EvStations.onSwitchChanged(context, Prefs.evStations(context)) }, lp(232, 66))
         }, lp(-1, 66))
         addView(filterBar, lp(-1, 64, top = 8))
         addView(statusBar, lp(-1, -2, top = 8))
@@ -206,13 +206,27 @@ internal fun MainActivity.evView() = screen {
     }, lp(520, -1, left = 24))
 }
 
-internal fun MainActivity.startEvNav(s: EvStation) {
-    EvStations.log(this, linkedMapOf("nav" to s.name, "lat" to s.lat, "lon" to s.lon))
-    val pkg = LauncherTap.pickMaps(this)
-    val i = Intent(Intent.ACTION_VIEW, Uri.parse(EvStations.navUri(s.lat, s.lon))).apply {
-        if (pkg != null) setPackage(pkg)
+private fun MainActivity.mapsNavIntent(lat: Double, lon: Double): Intent {
+    val pkg = LauncherTap.pickMaps(this) ?: BatteryProvider.MAPS_AUTO // may be the only Maps; if missing too, fail as "not found", never open the https link in a browser
+    return Intent(Intent.ACTION_VIEW, Uri.parse(EvStations.navUri(lat, lon))).apply {
+        setPackage(pkg)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+}
+
+/**
+ * A confirmed P button (parking-select): the same Maps launch as an EV station. The navigation is marked and the route destination set only
+ * after Maps started; a missing or forbidden Maps says so and leaves the current route alone. [RouteLine] never searches parking around it.
+ */
+internal fun MainActivity.startParkingNav(lot: Parking.Lot): Boolean =
+    Parking.handOff(lot, { startActivity(mapsNavIntent(it.lat, it.lon)); true }) {
+        LauncherTap.markNav() // #83
+        RouteLine.setDest(this, it.lat, it.lon, "parking")
+    }.also { if (!it) setStatus("ไม่พบ Google Maps") }
+
+internal fun MainActivity.startEvNav(s: EvStation) {
+    EvStations.log(this, linkedMapOf("nav" to s.name, "lat" to s.lat, "lon" to s.lon))
+    val i = mapsNavIntent(s.lat, s.lon)
     try {
         startActivity(i)
         LauncherTap.markNav() // #83

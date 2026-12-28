@@ -1,5 +1,5 @@
 // Source of truth: tools/install.sh (the `if adb ... pm path app.ojapp` block). Change both in the same commit.
-export const MICROG_PKG = "app.revanced.android.gms";
+export const MICROG_PKG = "app.morphe.android.gms";
 export const MICROG_PATH_CMD = `pm path ${MICROG_PKG}`;
 
 export const GRANTS: string[] = [

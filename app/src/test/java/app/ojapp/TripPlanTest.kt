@@ -8,24 +8,7 @@ import org.junit.Test
 import java.util.TimeZone
 
 class TripPlanTest {
-    // straight 100 km north from (14.0, 100.0), a point every 1 km
-    private val north = RouteLine.Route(DoubleArray(101) { 14.0 + it * 1000 / 110_540.0 }, DoubleArray(101) { 100.0 })
-    private fun dc(name: String, kmNorth: Double, kmEast: Double, kw: Int = 0) =
-        TripPlan.Dc(name, "PTT", 14.0 + kmNorth * 1000 / 110_540.0, 100.0 + kmEast * 1000 / (111_320.0 * Math.cos(Math.toRadians(14.0))), kw)
     private fun stop(km: Double, kw: Int = 0) = TripPlan.Along(TripPlan.Dc("S$km", "EA", 0.0, 0.0, kw), km * 1000, 100.0)
-
-    @Test fun parsesStationJson() {
-        val s = TripPlan.parseStations("""{"n":2,"s":[["A","PTT",14.5,100.9,120],["B","",13.7,100.5,0],["bad"]]}""")
-        assertEquals(listOf(TripPlan.Dc("A", "PTT", 14.5, 100.9, 120), TripPlan.Dc("B", "", 13.7, 100.5, 0)), s)
-        assertEquals(emptyList<TripPlan.Dc>(), TripPlan.parseStations("not json"))
-    }
-
-    @Test fun stationsAlongTheRoute() {
-        val a = TripPlan.along(north, listOf(dc("east1km", 40.0, 1.0), dc("far", 50.0, 3.0), dc("slow", 70.0, 0.2, 50), dc("fast", 70.1, 0.2, 150)))
-        assertEquals(listOf("east1km", "fast"), a.map { it.dc.name })
-        assertEquals(40_000.0, a[0].atM, 200.0)
-        assertEquals(1000.0, a[0].offM, 50.0)
-    }
 
     @Test fun planNoStopNeeded() {
         val p = TripPlan.plan(80.0, 15.0, 150_000.0, listOf(stop(60.0)))
@@ -70,18 +53,17 @@ class TripPlanTest {
         assertTrue(withLive, "หัวว่าง 1/2" in withLive)
     }
 
-    @Test fun parseGoogleAndMergeWithKml() {
+    @Test fun parseGoogleAndDedupe() {
         val g = TripPlan.parseGoogle("""{"src":"google","s":[{"id":"1","name":"EleX A","lat":14.0,"lon":100.0,"kw":125,"total":2,"avail":1,"at":40000,"addr":"1 ถ.ก","prov":"อยุธยา"},{"id":"2","name":"NoAt","lat":14.1,"lon":100.0,"kw":120,"total":2,"avail":null,"at":null}]}""")
         assertEquals(1, g.size)
         assertEquals(TripPlan.Dc("EleX A", "Google", 14.0, 100.0, 125, 1, 2, "1 ถ.ก", "อยุธยา"), g[0].dc)
         assertEquals(40_000.0, g[0].atM, 0.1)
 
-        // KML within 200 m of EleX A is dropped; KML at 40.1 km (> 200 m away, < 300 m along) loses to EleX A (has avail); KML at 70 km stays
-        val kNear = TripPlan.Along(TripPlan.Dc("PTT A", "PTT", 14.0005, 100.0, 150), 40_050.0, 50.0)
-        val kAlong = TripPlan.Along(TripPlan.Dc("EA A", "EA", 14.005, 100.0, 150), 40_150.0, 100.0)
-        val kFar = TripPlan.Along(TripPlan.Dc("PEA B", "PEA", 14.5, 100.0, 120), 70_000.0, 80.0)
-        val merged = TripPlan.merge(g, listOf(kNear, kAlong, kFar))
-        assertEquals(listOf("EleX A", "PEA B"), merged.map { it.dc.name })
+        // within 300 m along: the one with avail wins, then the higher kW; 70 km stays; output sorted by atM
+        val near = TripPlan.Along(TripPlan.Dc("EA A", "Google", 14.005, 100.0, 150), 40_150.0, 0.0)
+        val far = TripPlan.Along(TripPlan.Dc("PEA B", "Google", 14.5, 100.0, 120), 70_000.0, 0.0)
+        val slow = TripPlan.Along(TripPlan.Dc("PEA C", "Google", 14.5, 100.0, 60), 70_100.0, 0.0)
+        assertEquals(listOf("EleX A", "PEA B"), TripPlan.dedupe(listOf(slow, far, near) + g).map { it.dc.name })
     }
 
     @Test fun pickStopsAndFormatLine() {
@@ -132,5 +114,47 @@ class TripPlanTest {
         assertTrue(line, "จุดที่ 1" in line && "จุดที่ 2" in line && "จังหวัด นครสวรรค์" in line && "จังหวัด กำแพงเพชร" !in line)
         assertTrue(line, "ถึง เชียงใหม่ เหลือราว ${Math.round(m.arrivePct)}%" in line)
         assertTrue(line.length.toString(), line.length < 600)
+    }
+
+    @Test fun homeLine_shortOfTwenty_saysWhatToChargeTo() {
+        // 16 kWh/100 km = 0.262 %/km; 20 km home needs 20 + 5.2 = 25.2 % -> rounded up to 30
+        assertEquals("ขับกลับบ้านต่อเหลือประมาณ 18% ถ้าอยากเหลือ 20% ควรชาร์จที่นั่นให้ถึงราว 30%", TripPlan.homeLine(18.0, 20_000.0, 16.0))
+        assertEquals("ขับกลับบ้านต่อเหลือประมาณ 25%", TripPlan.homeLine(25.0, 20_000.0, 16.0))
+        assertTrue(TripPlan.homeLine(-3.0, 20_000.0, 16.0).startsWith("ขับกลับบ้านต่อแบตไม่พอ"))
+    }
+
+    @Test fun homeLine_needOver100_promisesNothing() {
+        // 400 km home needs 20 + 104.8 % -> more than a full pack
+        val line = TripPlan.homeLine(-60.0, 400_000.0, 16.0)
+        assertTrue(line, line.endsWith("ชาร์จเต็มที่นั่นก็ยังกลับถึงบ้านเหลือไม่ถึง 20%"))
+        assertFalse(line, "ให้ถึงราว" in line)
+        // exactly 100 % still is a promise: 20 + 80 km x 0.262 = 41 -> 45
+        assertTrue(TripPlan.homeLine(10.0, 80_000.0, 16.0).endsWith("ให้ถึงราว 45%"))
+    }
+
+    @Test fun speak_homeLegComesBeforeTheTripGoInstruction() {
+        val stop = TripPlan.Along(TripPlan.Dc("PTT", "Google", 15.0, 100.0, 120), 100_000.0, 0.0)
+        val m = TripPlan.Multi(30.0, listOf(TripPlan.Leg(stop, 25.0, 60)), true)
+        val line = TripPlan.speak("เชียงใหม่", 300_000.0, 3600, 0L, 60.0, m, 1, TimeZone.getTimeZone("UTC"), " ขับกลับบ้านต่อเหลือประมาณ 5%")
+        assertTrue(line, line.indexOf("ขับกลับบ้านต่อ") in 0 until line.indexOf("trip_go"))
+    }
+
+    private val learned = TripEnergy.Factor(1.1, 40.0)
+
+    @Test fun scenario_usesTheTopLegalBandWithMargin() {
+        val sc = TripPlan.scenario(80.0, 200_000.0, 115, learned)
+        assertEquals(110, sc.band)
+        assertEquals(40.0, sc.coverageKm, 1e-9)
+        assertEquals(80.0 - 200 * TripEnergy.steadyWhKm(110.0) * 1.1 * 1.1 / 610.5, sc.predicted!!, 1e-6)
+        assertEquals(10.0, sc.reserve, 0.0)
+        assertFalse(sc.skipOk)
+        assertTrue(TripPlan.scenario(80.0, 100_000.0, 115, learned).skipOk)
+    }
+
+    @Test fun scenario_noFactorOrLimit_isCoverageZero() {
+        assertEquals(TripPlan.Scenario(120, 0.0, null, 10.0), TripPlan.scenario(80.0, 1e5, 130, null)) // nothing learned yet
+        assertEquals(TripPlan.Scenario(null, 0.0, null, 10.0), TripPlan.scenario(80.0, 1e5, null, learned)) // no limits on the route
+        assertEquals(TripPlan.Scenario(null, 0.0, null, 10.0), TripPlan.scenario(80.0, 1e5, 60, learned)) // nothing at 80+ is legal
+        assertFalse(TripPlan.scenario(80.0, 1e5, 115, null).skipOk)
     }
 }

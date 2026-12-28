@@ -1,6 +1,10 @@
 package app.ojapp
 
 import org.junit.Assert.*
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertArrayEquals
 import org.junit.Test
 
 class EvStationsTest {
@@ -70,8 +74,8 @@ class EvStationsTest {
         assertEquals("ไม่มีเน็ต · แสดงผลล่าสุด (3 นาทีที่แล้ว)", EvStations.statusText(cachedNoNet, true, hasGps = true, now))
     }
 
-    @Test fun navUri_usesGoogleNavigation() {
-        assertEquals("google.navigation:q=13.756300,100.501800&mode=d", EvStations.navUri(13.7563, 100.5018))
+    @Test fun navUri_routesToTheExactPoint() {
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=13.756300,100.501800&travelmode=driving&dir_action=navigate", EvStations.navUri(13.7563, 100.5018))
     }
 
     private fun sampleStationsForFilter(): List<EvStation> = listOf(
@@ -125,5 +129,64 @@ class EvStationsTest {
         assertEquals("ไม่มีข้อมูลหัวว่าง", EvStations.availText(emptyList()))
         assertEquals("abc", EvStations.parseStations("""[{"id":"1","lat":1.0,"lon":2.0,"avail":"abc"}]""")[0].avail)
         assertNull(EvStations.parseStations("""[{"id":"1","lat":1.0,"lon":2.0}]""")[0].avail)
+    }
+
+    @Test fun wanted_evScreenOrRecentMapsPoll() {
+        assertTrue(EvStations.wanted(evScreen = true, badges = false, polledAt = 0, now = 1_000_000))
+        assertFalse(EvStations.wanted(evScreen = false, badges = true, polledAt = 0, now = 1_000_000)) // Maps never asked
+        assertTrue(EvStations.wanted(evScreen = false, badges = true, polledAt = 950_000, now = 1_000_000))
+        assertFalse(EvStations.wanted(evScreen = false, badges = true, polledAt = 800_000, now = 1_000_000)) // 200 s ago
+        assertFalse(EvStations.wanted(evScreen = false, badges = false, polledAt = 999_000, now = 1_000_000))
+    }
+
+    @Test fun lastKnown_prefersRecentGpsOnlyDuringShortGaps() {
+        val now = 100_000_000_000L
+        // A Maps poll 22 s after the gauge's last fix can see a newer network fix > 3 km away.
+        assertTrue(EvStations.preferGps("gps", now - 22_000_000_000L, now))
+        assertFalse(EvStations.preferGps("network", now - 1_000_000L, now))
+        assertFalse(EvStations.preferGps("gps", now - 60_000_000_000L, now))
+        assertFalse(EvStations.preferGps("gps", 0L, now))
+        assertFalse(EvStations.preferGps("gps", now + 1L, now))
+    }
+
+    @Test fun pick_gpsFirst_otherProvidersOnlyAsFallback() {
+        val now = 100_000_000_000L
+        val gps = "gps" to now - 10_000_000_000L
+        val oldGps = "gps" to now - 90_000_000_000L
+        val net = "network" to now - 1_000_000_000L
+        fun pick(fixes: List<Pair<String, Long>>, fallback: Boolean) =
+            EvStations.pick(fixes, { it.first }, { it.second }, now, fallback)
+        assertEquals(gps, pick(listOf(net, gps), fallback = false))
+        assertEquals(gps, pick(listOf(net, gps), fallback = true))
+        assertNull(pick(listOf(net, oldGps), fallback = false)) // GPS gap after the first list: keep it
+        assertEquals(net, pick(listOf(oldGps, net), fallback = true)) // newest by uptime seeds the first list
+    }
+
+    @Test fun freshFix_onlyWhileTheGaugeMapFeedsIt() {
+        val fix = doubleArrayOf(13.7, 100.5)
+        assertArrayEquals(fix, EvStations.freshFix(fix, 995_000, 1_000_000), 0.0)
+        assertNull(EvStations.freshFix(fix, 900_000, 1_000_000)) // gauge map stopped 100 s ago
+        assertNull(EvStations.freshFix(fix, 0, 1_000_000))
+        assertNull(EvStations.freshFix(null, 995_000, 1_000_000))
+    }
+
+    @Test fun mapFree_asksOneOfTheNearestThreeDcAtATime() {
+        fun st(id: String, avail: String?, dc: Boolean = true) = EvStation(id, id, "", "", 13.7, 100.5, 0.0, 50.0, dc, emptyList(), avail)
+        val near = listOf(st("ac", "ac", dc = false), st("none", null), st("a", "a"), st("b", "b"), st("c", "c"), st("far", "far"))
+        val now = 10_000_000L
+        assertEquals("a", EvStations.nextFree(near, emptyMap(), now))
+        val free = hashMapOf("a" to EvStations.MapFree(1, 2, now - 1_000))
+        assertEquals("b", EvStations.nextFree(near, free, now))
+        free["b"] = EvStations.MapFree(0, 0, now - 2_000); free["c"] = EvStations.MapFree(1, 1, now - 3_000)
+        assertNull(EvStations.nextFree(near, free, now)) // all young, also the failed one; "far" is never asked
+        free["b"] = EvStations.MapFree(0, 2, now - 300_000); free["c"] = EvStations.MapFree(1, 1, now - 400_000)
+        assertEquals("c", EvStations.nextFree(near, free, now)) // the oldest first
+    }
+
+    @Test fun mapFree_countsDcPlugsOnly() {
+        val list = listOf(EvAvail("CCS", 2, 4), EvAvail("Type2", 3, 3), EvAvail("CHAdeMO", 1, 1))
+        val f = EvStations.dcFree(list, 5L)
+        assertEquals(3, f.free); assertEquals(5, f.total); assertEquals(5L, f.at)
+        assertEquals(0, EvStations.dcFree(null, 5L).total)
     }
 }

@@ -784,6 +784,154 @@ class RouteLineTest {
         assertEquals(1, rows.count { it["what"] == "dest_changed" })
     }
 
+    // ---- advisor plan 002: a Maps reroute to the same place keeps the destination ----
+
+    /** A hook trip 20 km out with Google's line drawn and Maps' 20 km seen once (so a later 31 km is a jump). */
+    private fun hookTrip20(): RouteLine.Hook {
+        val h1 = hk(m = 20000.0, line = 19600.0)
+        hookFix(1000, h1, km = "20 กม."); answer(0, rt(19700.0)); hookFix(2000, h1, km = "20 กม.")
+        assertEquals("google", mc.src)
+        return h1
+    }
+
+    @Test fun hookReroute_samePlaceNewLine_keepsTheDestination_andDrawsMapsLine() { // car log 2026-12-15 18:21: 20 -> 31 km onto the expressway
+        hookTrip20()
+        val h2 = hk(m = 20000.0, line = 32832.0) // the same place, Maps' new line
+        hookFix(40_000, h2, km = "31 กม.")
+        assertTrue(mc.hasDest)
+        assertTrue(rows.none { it["what"] == "dest_changed" })
+        val row = rows.last { it["what"] == "reroute" }
+        assertEquals("hook", row["why"]); assertEquals(31000, row["maps"]); assertEquals(20000, row["prev"]); assertEquals(32832, row["mapsLine"])
+        assertEquals(1, reqs.size) // no new request
+        hookFix(41_000, h2, km = "31 กม.")
+        assertTrue(mc.js != "[]"); assertEquals("maps", mc.src)
+        assertTrue(rows.none { it["what"] == "dest_changed" })
+    }
+
+    @Test fun hookReroute_lineThatDoesNotFit_fallsBackToTheOldRule_andResolvesAgain() {
+        hookTrip20()
+        val h2 = hk(m = 20000.0, line = null) // no usable line
+        hookFix(40_000, h2, km = "31 กม.")
+        assertEquals("jump", rows.last { it["what"] == "dest_changed" }["why"]); assertFalse(mc.hasDest)
+        assertTrue(rows.none { it["what"] == "reroute" })
+        hookFix(41_000, h2, km = "31 กม.") // the same hook object: it is looked at again
+        assertEquals(2, reqs.size)
+        answer(1, rt(31000.0))
+        assertTrue(mc.hasDest)
+    }
+
+    @Test fun hookReroute_oldLineThatDoesNotFitMapsNewDistance_isNotAdopted() { // the new hook has not arrived yet: the old line is 19.6 km, Maps says 31
+        val h1 = hookTrip20()
+        hookFix(40_000, h1, km = "31 กม.")
+        assertEquals("jump", rows.last { it["what"] == "dest_changed" }["why"]); assertFalse(mc.hasDest)
+    }
+
+    @Test fun hookReroute_shorterWay_drawsMapsLineAtOnce_thenGoogles() { // car log 2026-12-22 18:44:35: 18 -> 15 km, line gone for 32 s
+        hookTrip20()
+        val h2 = hk(m = 14000.0, line = 15016.0).let { RouteLine.Hook(13.8 + 20000.0 * dLat, 100.5, it.line, 2, 479) } // the same place, a shorter line
+        hookFix(40_000, h2, km = "15 กม.")
+        hookFix(41_000, h2, km = "15 กม.")
+        assertTrue(rows.none { it["what"] == "hide" || it["what"] == "dest_changed" })
+        assertEquals("maps", mc.src); assertTrue(mc.js != "[]")
+        assertEquals(2, reqs.size); assertEquals("len", reqs[1].why); assertTrue(reqs[1].noTolls)
+        answer(1, rt(15408.0)); hookFix(42_000, h2, km = "15 กม.")
+        assertEquals("google", mc.src); assertTrue(mc.js != "[]")
+        hookFix(80_000, h2, km = "15 กม."); assertEquals(2, reqs.size)
+    }
+
+    @Test fun hookReroute_shorterWay_googleDisagrees_keepsMapsLine_andTriesTheOtherTollWay() {
+        hookTrip20()
+        val h2 = RouteLine.Hook(13.8 + 20000.0 * dLat, 100.5, hk(line = 15016.0).line, 2, 479)
+        hookFix(40_000, h2, km = "15 กม."); hookFix(41_000, h2, km = "15 กม.")
+        answer(1, rt(19700.0)); hookFix(42_000, h2, km = "15 กม.")
+        assertEquals("maps", mc.src); assertTrue(rows.none { it["what"] == "hide" })
+        hookFix(72_000, h2, km = "15 กม.")
+        assertEquals(3, reqs.size); assertFalse(reqs[2].noTolls)
+    }
+
+    // ---- the line must be on Maps' roads, not only as long (owner photo 2026-12-22 18:55: Maps turned right at Tao Pun, our line went straight on) ----
+
+    /** [north] m north, then east, then north again up to the 15 km destination: the same length whatever [north] is. */
+    private fun bend(north: Double, src: String, east: Double = 1500.0) = RouteLine.Route(
+        doubleArrayOf(13.8, 13.8 + north * dLat, 13.8 + north * dLat, 13.8 + 14000 * dLat, 13.8 + 14000 * dLat),
+        doubleArrayOf(100.5, 100.5, 100.5 + east / 108_100.0, 100.5 + east / 108_100.0, 100.5), src = src)
+    private fun bendHook(north: Double) = RouteLine.Hook(13.8 + 14000 * dLat, 100.5, bend(north, "maps"), 2, 479)
+
+    @Test fun googleLineOnOtherRoads_sameLength_drawsMapsLine() {
+        val h = bendHook(1000.0)
+        hookFix(1000, h, km = "17 กม."); answer(0, bend(3000.0, "google"))
+        hookFix(2000, h, km = "17 กม."); hookFix(3000, h, km = "17 กม.")
+        assertEquals("maps", mc.src); assertTrue(mc.js != "[]")
+        hookFix(32_000, h, km = "17 กม.")                       // asks again, the other toll way
+        assertEquals(2, reqs.size); assertTrue(reqs[1].noTolls)
+        answer(1, bend(3000.0, "google")); hookFix(33_000, h, km = "17 กม.")
+        assertEquals("maps", mc.src); assertEquals(true, rows.last { it["what"] == "fetch" }["kept"])
+        for (t in 34_000L..400_000L step 10_000) { hookFix(t, h, km = "17 กม."); if (reqs.size > 2) answer(reqs.size - 1, bend(3000.0, "google")) }
+        assertEquals("maps", mc.src); assertTrue("bounded: ${reqs.size}", reqs.size <= 5)
+    }
+
+    @Test fun googleLineOnMapsRoads_isUsed() {
+        val h = bendHook(1000.0)
+        hookFix(1000, h, km = "17 กม."); answer(0, bend(1030.0, "google")) // the other carriageway, 30 m away
+        hookFix(2000, h, km = "17 กม."); hookFix(40_000, h, km = "17 กม.")
+        assertEquals("google", mc.src); assertEquals(1, reqs.size)
+    }
+
+    @Test fun newMapsLineOnOtherRoads_sameLength_replacesTheDrawnLine() {
+        hookFix(1000, bendHook(1000.0), km = "17 กม."); answer(0, bend(1000.0, "google")); hookFix(2000, bendHook(1000.0), km = "17 กม.")
+        assertEquals("google", mc.src)
+        val h2 = bendHook(3000.0)
+        hookFix(40_000, h2, km = "17 กม."); hookFix(41_000, h2, km = "17 กม.")
+        assertEquals("maps", mc.src); assertEquals(2, reqs.size)
+        answer(1, bend(3000.0, "google")); hookFix(42_000, h2, km = "17 กม.")
+        assertEquals("google", mc.src)
+    }
+
+    @Test fun carOffMapsLine_anOldMapsLineIsNotUsed() { // Maps has rerouted, its new line is not here yet
+        val h = bendHook(1000.0)
+        hookFix(1000, h, km = "17 กม."); answer(0, bend(1000.0, "google"))
+        hookFix(2000, h, km = "17 กม.")
+        mc.onFix(13.8 + 2000 * dLat, 100.5, 0.0, 0.0, nav(sub = sub("15 กม.")).copy(reroutedAt = 40_500), 41_000, null, null, h)
+        answer(1, bend(3000.0, "google"))
+        mc.onFix(13.8 + 2000 * dLat, 100.5, 0.0, 0.0, nav(sub = sub("15 กม.")), 42_000, null, null, h)
+        assertEquals("google", mc.src)
+    }
+
+    @Test fun homeButtonTrip_googleLineOnOtherRoads_drawsMapsLine() {
+        val h = bendHook(1000.0)
+        mc.setDest(h.lat, h.lon, "home", 0)
+        hookFix(1000, h, km = "17 กม."); answer(0, bend(3000.0, "google"))
+        hookFix(2000, h, km = "17 กม."); hookFix(3000, h, km = "17 กม.")
+        assertEquals("maps", mc.src)
+    }
+
+    /** A hook trip whose first Google answer disagreed, so Maps' own 31.5 km line is drawn; then a reroute refetch is asked for. */
+    private fun mapsLineTrip_thenRerouteRequest(): RouteLine.Hook {
+        val h = hk(m = 20000.0, line = 31500.0)
+        hookFix(1000, h, km = "32 กม."); answer(0, rt(21000.0)); hookFix(2000, h, km = "32 กม.")
+        assertEquals("maps", mc.src)
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("32 กม.")).copy(reroutedAt = 40_500), 41_000, null, null, h)
+        assertEquals(2, reqs.size); assertEquals("reroute", reqs[1].why)
+        return h
+    }
+
+    @Test fun hookPin_refetchThatDisagreesWithMaps_keepsTheMapsLine() { // car log 2026-12-15 18:18:09: Google 21.3 km replaced Maps' agreeing line
+        val h = mapsLineTrip_thenRerouteRequest()
+        answer(1, rt(21000.0))
+        hookFix(42_000, h, km = "32 กม.")
+        assertEquals("maps", mc.src); assertTrue(mc.js != "[]")
+        assertEquals(true, rows.last { it["what"] == "fetch" }["kept"])
+        assertTrue(rows.none { it["what"] == "hide" })
+    }
+
+    @Test fun hookPin_refetchThatAgreesWithMaps_isUsed() {
+        val h = mapsLineTrip_thenRerouteRequest()
+        answer(1, rt(31800.0))
+        hookFix(42_000, h, km = "32 กม.")
+        assertEquals("google", mc.src)
+        assertEquals(false, rows.last { it["what"] == "fetch" }["kept"])
+    }
+
     @Test fun recheck_ignoresATomTomAnswer() {
         first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
         mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
@@ -813,6 +961,20 @@ class RouteLineTest {
         first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
         hookFix(3000, hk(m = 1560.0))
         assertTrue(mc.hasDest); assertEquals(1, reqs.size); assertTrue(rows.none { it["what"] == "dest_changed" })
+    }
+
+    @Test fun matchedPin_atMapsOwnPlace_isNotDroppedByARecheck() { // car log 2026-12-25 11:05: Google 166 km, Maps 140 km, line gone for the whole trip
+        first("ร้านตัวอย่าง"); geoAnswer(hit(1500.0)); answer(0, rt(1700.0))
+        val h = hk(m = 1560.0)
+        hookFix(3000, h)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, NavState.Snap("k", TurnText.REROUTING, null, sub("1.7 กม.")), 40_000, null, null, h)
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 41_000, null, null, h)
+        assertEquals(2, reqs.size)
+        answer(1, rt(4200.0))
+        assertTrue(mc.hasDest); assertTrue(rows.none { it["why"] == "recheck" })
+        assertEquals(true, rows.last { it["what"] == "fetch" }["kept"])
+        hookFix(42_000, h)
+        assertEquals("maps", mc.src); assertTrue(mc.js != "[]")
     }
 
     @Test fun lateHook_neverMovesAnAppDestination() { // ⌂ home: Maps goes to the point the app gave it; a stale hook must not win
@@ -1150,6 +1312,48 @@ class RouteLineTest {
         assertNull(jv(route(RouteLine.Step("ROUNDABOUT_LEFT", 999.0)), 499.0, 500, g("right")))
     }
 
+    /** North 600 m, a LEFT arc of [deg] at a 45 m radius (a vertex every 15 deg), then 400 m straight on; a fork step 40 m after the arc. */
+    private fun bendRoute(deg: Int): RouteLine.Route {
+        val la = ArrayList<Double>(); val lo = ArrayList<Double>()
+        var y = 0.0; var x = 0.0; var h = 0.0 // metres north / east of the start, heading in degrees
+        fun add() { la += 13.8 + y * dLat; lo += 100.5 + x / 108_100.0 }
+        fun go(m: Double) { y += m * Math.cos(Math.toRadians(h)); x += m * Math.sin(Math.toRadians(h)); add() }
+        add(); go(600.0)
+        val chord = 2 * 45.0 * Math.sin(Math.toRadians(7.5))
+        repeat(deg / 15) { h -= 7.5; go(chord); h -= 7.5 }
+        val arc = RouteLine.Route(la.toDoubleArray(), lo.toDoubleArray()).len
+        go(400.0)
+        return RouteLine.Route(la.toDoubleArray(), lo.toDoubleArray(), emptyList(), listOf(RouteLine.Step("KEEP_LEFT", arc + 40.0)))
+    }
+
+    // owner sketch + car log 2026-12-15 19:03:14-19:03:51: northbound (GPS 355), a 270 deg left loop ramp, then a fork heading east (94). The
+    // picture's "up" is the last 30 m before the fork, so 500 m out it was turned away from the car and the route came in from the side and curled.
+    @Test fun junction_loopRampBeforeTheFork_hasNoPicture() {
+        val loop = bendRoute(270); val at = loop.steps[0].at; val gl = g("sleft", null, 900)
+        assertNull(jv(loop, at - 500, 500, gl))            // 500 m out, still northbound
+        assertNull(jv(loop, at - 150, 150, gl))            // in the loop
+        assertNull(jv(loop, at - 30, 30, gl))              // one rule for the whole junction: it does not pop up for the last metres
+        // an approach that only bends is drawn as before, "up" = the road at the fork
+        for (deg in listOf(0, 60, 90)) {
+            val rt = bendRoute(deg); val o = org.json.JSONObject(jv(rt, rt.steps[0].at - 500, 500, gl)!!.js)
+            assertEquals(deg.toString(), (360.0 - deg) % 360, o.getDouble("b"), 1.0)
+        }
+    }
+
+    // car log 2026-12-15 19:05:49-19:06:52 (two forks, 10 km into the line): the picture closed and reopened every 1-2 s from 210 m down,
+    // where the tolerance is 40 m and the step sat about 45 m off Maps' rounded distance. The junction already shown stays within twice that.
+    @Test fun junction_shownOneStays_whileMapsDistanceWanders() {
+        val rt = route(RouteLine.Step("KEEP_RIGHT", 700.0)); val gr = g("sright", null, 900)
+        fun at(along: Double, maps: Int, keep: String?, r: RouteLine.Route = rt) = RouteLine.junction(r, 1, "trip", along, maps, gr, 5.0, "ถนน", keep)
+        val shown = at(255.0, 400, null)!!                  // target 655 vs 700: inside max(40 m, 20 %) = 80 m
+        assertNull(at(455.0, 200, null))                    // target 655, tolerance now 40 m: a junction not shown does not open
+        assertEquals(shown.js, at(455.0, 200, shown.key)!!.js) // the one shown stays, same picture
+        assertNull(at(405.0, 200, shown.key))               // 95 m off: past twice the tolerance
+        assertNull(at(455.0, 200, "trip|2|0|${gr.id}"))     // another route generation's key keeps nothing
+        // two candidates inside the wider window: still no guess
+        assertNull(at(455.0, 200, shown.key, route(RouteLine.Step("KEEP_RIGHT", 700.0), RouteLine.Step("KEEP_RIGHT", 730.0))))
+    }
+
     @Test fun junction_pairOnlyWhenBothMapsAndTomTomAgree() {
         val rt = route(RouteLine.Step("TURN_RIGHT", 999.0), RouteLine.Step("TURN_LEFT", 1089.0))
         val both = org.json.JSONObject(jv(rt, 499.0, 500, g("right", lanes3, then = "left", thenM = 90))!!.js)
@@ -1207,6 +1411,16 @@ class RouteLineTest {
         jfix(730.0, 42_000, null, st, idle); assertNull(core.junctionJs)
     }
 
+    @Test fun core_junctionDoesNotFlapNearTheToleranceEdge() {
+        startWith(route(RouteLine.Step("KEEP_RIGHT", 700.0)))
+        val st = g("sright", null, 900)
+        jfix(255.0, 2000, "400 ม.", st)
+        val first = core.junctionKey!!
+        jfix(455.0, 3000, "200 ม.", st); jfix(469.0, 4000, "190 ม.", st); jfix(483.0, 5000, "170 ม.", st) // 45, 41, 47 m off with a 40 m tolerance
+        assertEquals(first, core.junctionKey); assertEquals(1, whats().count { it == "junction" })
+        jfix(497.0, 6000, "100 ม.", st); assertNull(core.junctionJs) // 103 m off: not this junction any more
+    }
+
     @Test fun core_noPictureWhileARefetchIsPending() {
         startWith(route(RouteLine.Step("STRAIGHT", 700.0)))
         val st = g("straight", lanes4, 900)
@@ -1249,5 +1463,205 @@ class RouteLineTest {
             assertNull(NavState.google(NavState.Snap(), 1000))                        // nothing guiding
             NavState.setGoogle(null, 1000); assertNull(NavState.google(snap, 1000))
         } finally { NavState.clear("k") }
+    }
+
+    // ---- parking: only a confirmed, guided destination is a target; a place id needs a name AND a place to agree ----
+
+    private val placeId = "place-example-1"
+    private fun hookTrip(key: String) {
+        val h = hk()
+        mc.onDirections(dirs(key), 0); hookFix(1000, h)
+        assertNull(mc.target)                                            // still being checked against Maps
+        answer(0, rt(1700.0)); hookFix(2000, h, m = 30.0)
+    }
+
+    @Test fun parkingTarget_confirmedAndGuidedOnly() {
+        hookTrip("ร้านตัวอย่าง")
+        val t = mc.target!!
+        assertEquals(13.8 + 1740 * dLat, t.lat, 1e-9); assertEquals("ร้านตัวอย่าง", t.label); assertNull(t.id)
+        mc.onMapStop(3000); assertNull(mc.target)
+    }
+
+    @Test fun parkingSurvivesRouteArrivalOnlyDuringTheSameTrip() {
+        hookTrip("ตลาดนัดจตุจักร")
+        val t = mc.target!!
+        val approaching = nav(sub = sub("50 ม."))
+        mc.onFix(t.lat - 50 * dLat, t.lon, 5.0, 0.0, approaching, 3000)
+        assertFalse(mc.hasDest)
+        assertEquals(t, mc.target)
+        mc.onFix(t.lat, t.lon, 0.0, 0.0, approaching, 4000)
+        assertEquals(t, mc.target)
+        mc.onFix(t.lat, t.lon, 0.0, 0.0, approaching.copy(key = "other"), 5000)
+        assertNull(mc.target)
+    }
+
+    @Test fun parkingOffline_mapsOwnPointIsATarget_andTheReviewedBadgeNeedsNoNetwork() {
+        net = false
+        Parking.reviewed = mapOf("venue-example-1" to Parking.Reviewed(13.74, 100.56, setOf("ตลาดตัวอย่าง")))   // synthetic reviewed venue
+        val maps = RouteLine.Route(doubleArrayOf(13.8, 13.74), doubleArrayOf(100.5, 100.56), src = "maps")
+        val h = RouteLine.Hook(13.74, 100.56, maps, 12, 300)                // Maps' own point and line at the reviewed venue
+        val km = "%.1f กม.".format(java.util.Locale.US, maps.len / 1000)
+        mc.onDirections(dirs("ตลาดตัวอย่าง"), 0); hookFix(1000, h, km = km)
+        mc.onResult(reqs[0], null, "IOException", 50)                       // no Google route offline: Maps' own line is used
+        hookFix(2000, h, km = km, m = 30.0)
+        val t = mc.target!!
+        try { assertNull(t.id); assertEquals("มีที่จอด", Parking.badge(t)) } finally { Parking.reviewed = ParkingReviewed.VENUES }
+    }
+
+    @Test fun parkingAfterArrival_aNewTripOnTheSameNotificationGetsItsOwnTarget() {
+        hookTrip("ตลาดนัดจตุจักร")
+        val t = mc.target!!
+        mc.onFix(t.lat, t.lon, 0.0, 0.0, nav(sub = sub("10 ม.")), 3000)      // arrived: the old target stays for parking
+        assertEquals(t, mc.target)
+        mc.setDest(13.9, 100.5, "voice", 4000)                               // next trip, same Maps notification key
+        assertNull(mc.target)
+        mc.onFix(t.lat, t.lon, 0.0, 0.0, nav(sub = sub("11 กม.")), 5000)
+        assertEquals(13.9, mc.target!!.lat, 1e-9)
+    }
+
+    @Test fun parkingEndsAfterArrivalOnMapStopOrNotificationEnd() {
+        for (stop in listOf(false, true)) {
+            mc.setDest(13.81, 100.5, "voice", 0)
+            mc.onFix(13.81, 100.5, 0.0, 0.0, nav(sub = sub("10 ม.")), 1000)
+            assertNotNull(mc.target)
+            if (stop) mc.onMapStop(2000) else mc.onFix(13.81, 100.5, 0.0, 0.0, NavState.Snap(), 2000)
+            assertNull(mc.target)
+        }
+    }
+
+    @Test fun parkingTarget_appDestination_hasNoNameOrId() {
+        mc.setDest(13.81, 100.5, "voice", 0); assertNull(mc.target)    // not guided yet
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.1 กม.")), 1000)
+        val t = mc.target!!
+        assertEquals(13.81, t.lat, 1e-9); assertNull(t.label); assertNull(t.id)
+    }
+
+    @Test fun parkingTarget_googlePinCarriesItsId() {
+        first("ตลาดตัวอย่าง"); geoAnswer(hit(1500.0, id = placeId)); answer(0, rt(1700.0))
+        mc.onFix(13.8, 100.5, 20.0, 0.0, nav(sub = sub("1.7 กม.")), 2000)
+        assertEquals(placeId, mc.target?.id)
+    }
+
+    @Test fun parkingTarget_hookTakesTheBookId_whenNameAndPlaceAgree() {
+        book = listOf(pin("ตลาดตัวอย่าง", m = 1700.0, id = placeId))     // 40 m from Maps' point, same name
+        hookTrip("ตลาดตัวอย่าง")
+        assertEquals(placeId, mc.target?.id)
+    }
+
+    @Test fun parkingTarget_sameNameElsewhere_noId() {
+        book = listOf(pin("ตลาดตัวอย่าง", m = 1200.0, id = placeId))     // another branch 540 m away
+        hookTrip("ตลาดตัวอย่าง")
+        assertNull(mc.target?.id)
+    }
+
+    @Test fun parkingTarget_samePlaceOtherName_noId() {
+        book = listOf(pin("ร้านข้างตลาด", m = 1730.0, id = placeId))
+        hookTrip("ตลาดตัวอย่าง")
+        assertNull(mc.target?.id)
+    }
+
+    // ---- parking-select Task 2: a chosen lot is guided to and never searched around ----
+
+    private fun lotLat(m: Double) = 13.8 + m * dLat
+    private fun chosenLot(m: Double = 1000.0) = mc.setDest(lotLat(m), 100.5, "parking", 3000) // what a confirmed P button does after Maps started
+
+    @Test fun parkingLeg_missingMaps_leavesTheCurrentRouteIntact() {
+        hookTrip("ตลาดนัดจตุจักร")
+        val before = mc.target!!
+        val lot = Parking.Lot(lotLat(1000.0), 100.5, "ลานจอดรถ ตัวอย่าง")
+        assertFalse(Parking.handOff(lot, { false }) { mc.setDest(it.lat, it.lon, "parking", 3000) })
+        assertFalse(Parking.handOff(lot, { throw SecurityException("forbidden") }) { mc.setDest(it.lat, it.lon, "parking", 3000) })
+        assertTrue(mc.hasDest); assertEquals(before, mc.target)
+        assertTrue(rows.none { it["what"] == "dest" && it["why"] == "parking" })
+    }
+
+    @Test fun parkingLeg_hasNoParkingTarget_andAsksNothing() {
+        hookTrip("ตลาดนัดจตุจักร")
+        assertNotNull(mc.target)
+        chosenLot()
+        assertNull(mc.target)
+        var asks = 0
+        val session = Parking.Session({ _, _ -> asks++ }, { _, _ -> })
+        val snap = nav(sub = sub("1.0 กม."))
+        mc.onFix(13.8, 100.5, 10.0, 0.0, snap, 4000)
+        mc.updateParking(session, snap)
+        assertNull(mc.target); assertEquals(0, asks)
+        mc.onFix(lotLat(980.0), 100.5, 10.0, 0.0, nav(sub = sub("20 ม.")), 5000)
+        assertNull(mc.target)
+    }
+
+    @Test fun parkingLeg_hookResendAndATextChange_neverStartASearch() {
+        hookTrip("ร้านตัวอย่าง")
+        chosenLot()
+        val h = hk(1000.0, line = 960.0)                                         // Maps' own point for the chosen lot, resent with every frame
+        var t = 4000L
+        fun fixAt() = mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.0 กม.")), t.also { t += 1000 }, null, RouteLine.NavInfo("ลานจอดรถ ตัวอย่าง", null), h)
+        fixAt()
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.0 กม.")), t.also { t += 1000 }, null, RouteLine.NavInfo("ลานจอดรถ ตัวอย่าง (ซอย 2)", null), h) // Maps renames it: dest_changed
+        var answered = reqs.size
+        repeat(4) { fixAt(); while (answered < reqs.size) mc.onResult(reqs[answered++], rt(1000.0), null, 50) }
+        assertTrue(mc.hasDest)                                                   // the trip was re-resolved from Maps' own point ...
+        assertNull(mc.target)                                                    // ... and still no parking search around the lot
+    }
+
+    @Test fun parkingLeg_afterArrivalIdleFixAllowsANearbyTrip() = restartNearLot(false)
+
+    @Test fun parkingLeg_afterArrivalIdleNotificationAloneAllowsANearbyTrip() = restartNearLot(true)
+
+    private fun restartNearLot(notificationOnly: Boolean) {
+        chosenLot()
+        mc.onFix(lotLat(980.0), 100.5, 0.0, 0.0, nav(sub = sub("20 ม.")), 4000)
+        assertNull(mc.target)
+        if (notificationOnly) mc.updateParking(Parking.Session({ _, _ -> error("idle lookup") }, { _, _ -> }), NavState.Snap())
+        else mc.onFix(lotLat(980.0), 100.5, 0.0, 0.0, NavState.Snap(), 5000)
+        mc.setDest(lotLat(1120.0), 100.5, "voice", 6000)
+        mc.onFix(13.8, 100.5, 10.0, 0.0, nav(sub = sub("1.1 กม.")), 7000)
+        assertNotNull(mc.target)
+    }
+
+    @Test fun parkingLeg_mapRestartsDuringHandoff() {
+        restartMapWithHook(9000)
+        assertNull(mc.target)
+    }
+
+    @Test fun parkingLeg_mapRestartsAfterHandoffExpired() {
+        restartMapWithHook(3000 + RouteLine.PENDING_MS + 1)
+        assertNotNull(mc.target)
+    }
+
+    private fun restartMapWithHook(now: Long) {
+        chosenLot()
+        mc.onFix(13.8, 100.5, 0.0, 0.0, nav(sub = sub("1.0 กม.")), 4000)
+        mc.onFix(13.8, 100.5, 0.0, 0.0, NavState.Snap(), 5000)
+        mc.onMapStop(7100)
+        mc.onFix(13.8, 100.5, 0.0, 0.0, NavState.Snap(), 8000)
+        val h = hk(1000.0, line = 960.0)
+        hookFix(now, h, km = "1.0 กม.")
+        answer(reqs.lastIndex, rt(1000.0))
+        hookFix(now + 1000, h, km = "1.0 กม.")
+        assertTrue(mc.hasDest)
+    }
+
+    @Test fun parkingLeg_aDistinctDestinationEndsTheSuppression() {
+        hookTrip("ตลาดนัดจตุจักร")
+        chosenLot()
+        mc.onFix(13.8, 100.5, 10.0, 0.0, nav(sub = sub("1.0 กม.")), 4000)
+        assertNull(mc.target)
+        mc.setDest(13.9, 100.5, "voice", 5000)                                   // somewhere else
+        mc.onFix(13.8, 100.5, 10.0, 0.0, nav(sub = sub("11 กม.")), 6000)
+        assertEquals(13.9, mc.target!!.lat, 1e-9)
+        chosenLot(); mc.onMapStop(7000)                                          // the trip ended
+        mc.setDest(lotLat(1000.0), 100.5, "voice", 8000)                         // the same spot again, as a real destination
+        mc.onFix(13.8, 100.5, 10.0, 0.0, nav(sub = sub("1.0 กม.")), 9000)
+        assertNotNull(mc.target)
+    }
+
+    @Test fun hookArrival_keepsTheBookIdOfTheSamePlace() { // else the arrival save (same name) replaces the pin and drops the id
+        book = listOf(pin("ตลาดตัวอย่าง", m = 1700.0, id = placeId))
+        hookTrip("ตลาดตัวอย่าง")
+        val at = 13.8 + 1720 * dLat
+        mc.onFix(at, 100.5, 5.0, 0.0, arr("ตลาดตัวอย่าง"), 600_000)
+        mc.onFix(at, 100.5, 0.0, 0.0, idle, 601_000)
+        assertEquals(placeId, saved.single().id)
     }
 }

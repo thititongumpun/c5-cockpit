@@ -2,6 +2,7 @@ package app.ojapp
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
@@ -64,5 +65,38 @@ class TgTextTest {
         assertEquals(600_001, t.getLong("endMs"))
         val none = JSONObject(TgText.statusJson(1, null, null, null, null, null, null, null))
         assertTrue(none.isNull("lastTrip") && none.isNull("lat") && none.isNull("soc"))
+    }
+
+    private val utc = java.text.SimpleDateFormat("d/M HH:mm", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    private val parked = ParkedCar.Point(13.741234, 100.561234, 3_600_000)
+
+    @Test fun noPoint() {
+        assertEquals("", TgText.parkingLink(null))
+        assertEquals("ทริป 18.2 กม. · 2.6 kWh · ฿12 · แบต 80.1→72.4% · จอด ไม่มีพิกัด", TgText.tripMessage(trip(), null, share = true))
+        assertEquals(TgText.trip(trip()), TgText.tripMessage(trip(), null, share = false))
+        assertEquals(TgText.trip(trip()), TgText.stripParking(TgText.tripMessage(trip(), null, share = true)))
+    }
+
+    @Test fun linkIsDatedWithTheFixTime() =
+        assertEquals(" · จอด 1/1 01:00 https://maps.google.com/?q=13.741234,100.561234", TgText.parkingLink(parked, utc))
+
+    @Test fun disabledSharingNeverSendsCoordinates() {
+        val m = TgText.tripMessage(trip(), parked, share = false)
+        assertEquals(TgText.trip(trip()), m)
+        assertFalse(m.contains("13.74") || m.contains("100.56") || m.contains("maps.google"))
+        // a failed send after opt-out (or a deletion) queues the summary only
+        assertEquals(listOf("a", TgText.trip(trip())), TgText.queue(listOf("a"), TgText.tripMessage(trip(), parked, true, utc), keepLink = false))
+    }
+
+    @Test fun offlineRetryKeepsTheOriginalTimeAndPoint() {
+        val m = TgText.tripMessage(trip(), parked, share = true, fmt = utc)
+        assertEquals(TgText.trip(trip()) + " · จอด 1/1 01:00 https://maps.google.com/?q=13.741234,100.561234", m)
+        assertEquals(listOf("a", m), TgText.queue(listOf("a"), m, keepLink = true)) // queued byte for byte, resent later as is
+    }
+
+    @Test fun scrubKeepsEveryTripSummary() {
+        val m = TgText.tripMessage(trip(), parked, share = true, fmt = utc)
+        assertEquals(listOf(TgText.trip(trip()), "12V 13.1 V (ดับรถแล้ว 3 นาที)"), TgText.scrub(listOf(m, "12V 13.1 V (ดับรถแล้ว 3 นาที)")))
+        assertEquals(TgText.trip(trip()), TgText.stripParking(TgText.stripParking(m)))
     }
 }

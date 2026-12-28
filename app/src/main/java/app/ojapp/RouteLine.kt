@@ -32,6 +32,7 @@ object RouteLine {
     const val PENDING_MS = 180_000L     // ⌂ tapped but Maps never started guiding (cancelled on the preview)
     const val KEEP_MS = 60_000L         // a notification flap inside this reuses the route
     const val LEN_MS = 30_000L
+    const val HOOK_OFF_M = 80.0
     const val MAX_LEN_REFETCH = 3
     const val ARRIVED_M = 60.0
     const val SNAP_M = 25.0             // closer than this to the drawn line = draw the car on it
@@ -116,6 +117,91 @@ object RouteLine {
     /** #078: the speed limit (km/h) of the stretch [alongM] metres along the line; null between sections or past the end (never guessed). */
     fun limitAt(r: Route, alongM: Double): Int? = r.limits.firstOrNull { r.cum[it.s] <= alongM && alongM < r.cum[it.e] }?.kmh
 
+    // ---- route glance (pure, unit-tested): next lower limit, jam countdown, reroute impact ----
+
+    const val PREVIEW_M = 600.0               // a lower limit this close ahead is previewed next to the sign
+    const val JAM_MAX_AGE_MS = 15 * 60_000L   // traffic older than this is not counted down (no refetch is made for it)
+    const val JAM_LOG_M = 500                 // jam_progress at most every this many metres
+    const val JAM_REENTER_M = 50.0            // a jam whose end was just passed is not entered again this close after it (GPS jitter at a queue's end)
+    const val IMPACT_SHOW_MS = 5_000L
+    const val IMPACT_SETTLE_MS = 4_000L       // the second reading comes from a later notification at least this long after the first (navinfo: ~3 s)
+    const val IMPACT_WAIT_MS = 90_000L        // nothing settled by then: forget that reroute
+
+    /** "450 ม." / "1.8 กม.": metres rounded to 50 so the text changes rarely; null below 25 m (never "0 ม."). */
+    fun distText(m: Int): String? { if (m < 25) return null; val q = (m + 25) / 50 * 50; return if (q >= 1000) "%.1f กม.".format(Locale.US, q / 1000.0) else "$q ม." }
+
+    /** A jam left at its end [outM] metres along the line is not entered again before [JAM_REENTER_M] past it (NaN = none left yet). */
+    fun jamBlocked(outM: Double, alongM: Double) = alongM < outM + JAM_REENTER_M
+
+    /** A countdown shown for the same [key] only goes down (GPS jitter must not make it climb); a new key starts from [m]. */
+    fun countDown(prevKey: Any?, prevM: Int?, key: Any?, m: Int?): Int? = if (m != null && prevM != null && key == prevKey) minOf(prevM, m) else m
+
+    /** The nearest limit lower than the one at [alongM] that starts within [aheadM] ahead: (index into limits, kmh, metres); null without a current limit. */
+    fun nextLower(r: Route, alongM: Double, aheadM: Double = PREVIEW_M): Triple<Int, Int, Int>? {
+        val cur = limitAt(r, alongM) ?: return null
+        return r.limits.indices.filter { val d = r.cum[r.limits[it].s] - alongM; d > 0 && d <= aheadM && r.limits[it].kmh < cur }
+            .minByOrNull { r.cum[r.limits[it].s] }?.let { Triple(it, r.limits[it].kmh, Math.round(r.cum[r.limits[it].s] - alongM).toInt()) }
+    }
+
+    /** Metres left in the jam the car is in (level 1-3; touching sections count as one jam, Google's SLOW/JAM pieces touch); null outside one. */
+    fun jamLeft(r: Route, alongM: Double): Int? {
+        val js = r.jams.filter { it.level != CLOSED }.sortedBy { r.cum[it.s] }
+        var end = js.firstOrNull { r.cum[it.s] <= alongM && alongM < r.cum[it.e] }?.let { r.cum[it.e] } ?: return null
+        for (j in js) if (r.cum[j.s] <= end + 1 && r.cum[j.e] > end) end = r.cum[j.e]
+        return Math.round(end - alongM).toInt()
+    }
+
+    /** "เส้นทางใหม่ +8 นาที · −3% แบต"; only for |Δmin| >= 2 or |Δ%| >= 1, else null (Maps' whole minutes against exact seconds); never "±0 นาที". */
+    fun impactText(dMin: Int, dPct: Int?): String? {
+        if (abs(dMin) < 2 && abs(dPct ?: 0) < 1) return null
+        fun s(v: Int) = if (v < 0) "−${-v}" else if (v > 0) "+$v" else "±0"
+        return "เส้นทางใหม่ " + listOfNotNull(if (dMin != 0) "${s(dMin)} นาที" else null, dPct?.takeIf { it != 0 }?.let { "${s(it)}% แบต" }).joinToString(" · ")
+    }
+
+    /**
+     * Maps' remaining (seconds, metres) just before a reroute against the new route once it settled: two readings at least
+     * [IMPACT_SETTLE_MS] apart, from two different notifications, that agree. The destination identity [id] must not change in between;
+     * a new rerouting frame starts over. A reroute given up is returned once with [Impact.drop] (`dest` / `timeout`) so it is logged.
+     */
+    class Reroute {
+        /** [elapsedS] / [drivenM] between the two readings: the old route would have shrunk by that much meanwhile. */
+        class Impact(val beforeS: Int, val beforeM: Int, val afterS: Int, val afterM: Int, val elapsedS: Int, val drivenM: Int, val drop: String? = null) {
+            val dSecs get() = afterS - (beforeS - elapsedS)
+            val dM get() = afterM - (beforeM - drivenM)
+        }
+        private var last: Pair<Int, Int>? = null; private var lastAt = 0L
+        private var seenAt = 0L // the Snap.reroutedAt already handled
+        private var base: Pair<Int, Int>? = null; private var baseAt = 0L; private var ident: Any? = null
+        private var first: Pair<Int, Int>? = null; private var firstAt = 0L; private var firstSnap: NavState.Snap? = null
+        private var driven = 0.0; private var fixAt = 0L
+        private fun agrees(a: Pair<Int, Int>, b: Pair<Int, Int>) = abs(a.first - b.first) <= max(60, a.first / 10) && abs(a.second - b.second) <= max(300, a.second / 10)
+        private fun steady(sm: Pair<Int, Int>, now: Long): Impact? { base = null; first = null; last = sm; lastAt = now; return null }
+
+        fun onFix(snap: NavState.Snap, id: Any?, speedKmh: Double, now: Long): Impact? {
+            if (base != null && fixAt != 0L) driven += speedKmh / 3.6 * (now - fixAt).coerceIn(0L, 2_000L) / 1000.0
+            fixAt = now
+            if (!snap.active) { last = null; base = null; first = null; return null }
+            if (snap.rerouting || snap.reroutedAt > seenAt) { // a rerouting frame can fall between two fixes: reroutedAt still shows it
+                seenAt = maxOf(seenAt, snap.reroutedAt)
+                if (base == null) { base = last; baseAt = lastAt; ident = id; driven = 0.0 }
+                first = null
+                if (snap.rerouting || base == null) return null
+            }
+            val sm = TurnText.parseSub(snap.sub) ?: return null
+            val b = base ?: return steady(sm, now)
+            val elapsed = ((now - baseAt) / 1000).toInt(); val d = driven.toInt()
+            if (id == null || id != ident || now - baseAt > IMPACT_WAIT_MS) {
+                steady(sm, now)
+                return Impact(b.first, b.second, sm.first, sm.second, elapsed, d, if (id == null || id != ident) "dest" else "timeout")
+            }
+            val f = first
+            if (f == null || !agrees(f, sm)) { first = sm; firstAt = now; firstSnap = snap; return null }
+            if (now - firstAt < IMPACT_SETTLE_MS || snap === firstSnap) return null // fixes resample one notification: that is not a second update
+            steady(sm, now)
+            return Impact(b.first, b.second, sm.first, sm.second, elapsed, d)
+        }
+    }
+
     /** #107: TomTom maneuver -> map.html arrow kind (same kinds as LauncherTap.thenKind); null = nothing to draw. */
     fun stepKind(m: String): String? = when {
         m.startsWith("TURN_LEFT") || m == "SHARP_LEFT" -> "left"
@@ -158,6 +244,8 @@ object RouteLine {
     const val JV_PAIR_M = 160.0         // a second turn this close after the first may share the picture
     const val JV_HEADING_DEG = 60.0     // the car must drive along the line at the junction
     const val JV_CORNER_M = 25.0        // a step this far past the line's corner still means that corner
+    const val JV_LOOP_DEG = 110.0       // a drawn approach that runs this far off the picture's "up" is a loop ramp: no picture
+    const val JV_KEEP = 2.0             // the junction already shown stays within this many times the match tolerance
 
     /** What Maps' navinfo says about its current step (NavState.google): [kind] = map.html arrow kind (MapsGuide.maneuverKind, proven codes only),
      *  [stepM] = that step's own length (Maps' distance from the previous maneuver), [road] = its outgoing road, [then] / [thenM] = the next
@@ -202,13 +290,19 @@ object RouteLine {
      * nothing. Also required: the car drives along the line ([headingDiffDeg] null = parked), Maps' step is long enough to hold that distance,
      * the junction is not at either end of the line. A second turn joins only when TomTom, Maps' "then" kind and Maps' own gap agree.
      * [roadText] = the notification's next road: [Google.road] is shown only when they are the same text.
+     * [keep] = the key of the junction shown now: that one stays while it is the only candidate within [JV_KEEP] times the tolerance, so
+     * Maps' rounded distance wandering around the edge does not close and reopen the picture (car log 2026-12-15 19:05:49-19:06:52: steps
+     * about 45 m late on the line 10 km in, 15 `jv on` rows for two junctions once the tolerance was down to 40 m).
+     * No picture when the drawn approach is a loop ([JV_LOOP_DEG]).
      */
-    fun junction(r: Route, routeId: Int, tripKey: String?, alongM: Double, mapsTurnM: Int?, g: Google?, headingDiffDeg: Double?, roadText: String?): Junction? {
+    fun junction(r: Route, routeId: Int, tripKey: String?, alongM: Double, mapsTurnM: Int?, g: Google?, headingDiffDeg: Double?, roadText: String?, keep: String? = null): Junction? {
         if (g == null || mapsTurnM == null || mapsTurnM <= 0 || mapsTurnM > JV_MAX_M) return null
         if (headingDiffDeg != null && headingDiffDeg > JV_HEADING_DEG) return null
         if (g.stepM != null && mapsTurnM > g.stepM + max(50.0, 0.1 * g.stepM)) return null
         val target = alongM + mapsTurnM; val tol = max(40.0, 0.2 * mapsTurnM)
-        val hits = r.steps.indices.filter { r.steps[it].at > alongM - 10 && abs(r.steps[it].at - target) <= tol && stepKind(r.steps[it].m) == g.kind }
+        fun near(w: Double) = r.steps.indices.filter { r.steps[it].at > alongM - 10 && abs(r.steps[it].at - target) <= w && stepKind(r.steps[it].m) == g.kind }
+        fun keyOf(i: Int) = "${tripKey ?: "-"}|$routeId|$i|${g.id}"
+        val hits = near(tol).ifEmpty { near(JV_KEEP * tol).takeIf { keep != null && it.size == 1 && keyOf(it[0]) == keep } ?: return null }
         if (hits.size != 1) return null
         val i = hits[0]; val s = r.steps[i]
         if (s.at < 10.0 || s.at > r.len - 10.0) return null
@@ -221,6 +315,10 @@ object RouteLine {
         if (a.size < 2 || o.size < 2 || pre.size < 2) return null
         val c = a.last()
         val brg = bearingDeg(pre.first()[0], pre.first()[1], c[0], c[1])
+        // owner sketch + car log 2026-12-15 19:03:14 (left loop ramp, GPS 355 -> 94, then a fork): "up" is the last 30 m before the junction,
+        // so the picture opened 500 m out turned ~100-130 deg from the way the car was driving and the route came in from the side and curled.
+        // A drawn approach that runs more than JV_LOOP_DEG off "up" has no picture; the ordinary heading-up map stays. Pieces under 2 m have no bearing.
+        if ((1 until a.size).any { dist(a[it - 1][0], a[it - 1][1], a[it][0], a[it][1]) >= 2.0 && headingDiff(bearingDeg(a[it - 1][0], a[it - 1][1], a[it][0], a[it][1]), brg) > JV_LOOP_DEG }) return null
         val lanes = g.lanesJs ?: r.lanes.filter { it.at >= s.at - 300 && it.at <= s.at + 30 }.minByOrNull { abs(it.at - s.at) }
             ?.let { "{\"d\":[${it.dirs.joinToString(",") { d -> "\"$d\"" }}],\"f\":[${it.follow.sorted().joinToString(",")}]}" }
         // owner 2026-12-12: no picture for a plain turn, only where there are lanes to choose; owner 2026-12-13: a fork / exit
@@ -229,7 +327,7 @@ object RouteLine {
         val road = g.road?.takeIf { roadText != null && it.trim() == roadText.trim() }
         fun pt(p: DoubleArray) = "[%.6f,%.6f]".format(Locale.US, p[0], p[1])
         fun line(l: List<DoubleArray>) = l.joinToString(",", "[", "]", transform = ::pt)
-        val key = "${tripKey ?: "-"}|$routeId|$i|${g.id}"
+        val key = keyOf(i)
         val n2 = second?.let { "{\"m\":\"${stepKind(it.m)}\",\"c\":${pt(pointAlong(r, at2!!))},\"s\":${(it.at - s.at).toInt()}}" } ?: "null"
         val js = "{\"k\":${JSONObject.quote(key)},\"m\":\"${g.kind}\",\"b\":${"%.1f".format(Locale.US, brg)},\"c\":${pt(c)},\"a\":${line(a)},\"o\":${line(o)}," +
             "\"l\":${lanes ?: "null"},\"r\":${road?.let(JSONObject::quote) ?: "null"},\"n\":$n2}"
@@ -282,6 +380,18 @@ object RouteLine {
     /** The line agrees with Google Maps when the remaining lengths are within max(700 m, 15 %). No Maps distance counts as agreeing. */
     fun lengthOk(routeRemainM: Double, mapsRemainM: Int?, minM: Double = 700.0, pct: Double = 0.15) =
         mapsRemainM == null || abs(routeRemainM - mapsRemainM) <= max(minM, pct * mapsRemainM)
+
+    /**
+     * [r] runs on the roads of [maps] ahead of the car: every point of Maps' line lies within [ROAD_M] of it. The length alone says nothing
+     * about the roads (owner photo 2026-12-22 18:55: 15.4 km against Maps' 15.0, straight on where Maps turned right). 60 m = the other
+     * carriageway is the same road. The last 150 m are left out: the lines can end on different sides of the place.
+     * shortcut: an expressway right above its road counts as the same road, compare the steps when that shows up.
+     */
+    fun sameRoads(r: Route, maps: Route, lat: Double, lon: Double): Boolean {
+        val from = progress(maps, lat, lon).alongM
+        return (0 until maps.size).all { maps.cum[it] <= from || maps.cum[it] > maps.len - 150 || progress(r, maps.lat[it], maps.lon[it]).offM <= ROAD_M }
+    }
+    private const val ROAD_M = 60.0
 
     /** What map.html draws: the projected car point, then the line up to [aheadM] further (the last point is cut to exactly that). */
     fun window(r: Route, p: Progress, aheadM: Double = AHEAD_M): List<DoubleArray> {
@@ -564,6 +674,7 @@ object RouteLine {
         private var mapsTried = false          // this navigation's destination was already looked for
         private var dest: Dest? = null
         private var trip: Pair<String, Pin>? = null // the resolved key and pin of this navigation: kept past `arrived` until the navigation ends, for the arrival save
+        private var roadsOf: Pair<Route, Hook?>? = null // the drawn line and Maps' line last compared: once per new line, not every fix
         private var usedHook: Hook? = null          // the hook point this navigation already looked at
         private var tripNav: String? = null         // navinfo's text of this navigation when it was the key: saved at arrival even when nothing was resolved
         private var gen = 0               // bumped on every new or dropped destination: a late fetch result is ignored
@@ -590,7 +701,7 @@ object RouteLine {
         private var pushedAlong = Double.NaN
         private var lastMaps: Int? = null     // Maps' remaining metres at the previous frame
         private var reroutedAt = 0L
-        private var arrShown: Pair<String?, Int?>? = null     // battery % at arrival shown in the status bar (#73)
+        private var arrLogged: Pair<String?, Int?>? = null    // last (trip, pct) seen: the arrival log is written only on a change (#73)
         private var arrLogAt = 0L
         /** What the map should show; MapSpikeService re-sends [js] when [version] changes. */
         var version = 0; private set
@@ -617,6 +728,7 @@ object RouteLine {
             junctionJs = j?.js; junctionKey = j?.key
             log(linkedMapOf("what" to "junction", "key" to j?.key, "at" to j?.at?.toInt()))
         }
+        val destPoint get() = dest?.takeIf { it.why != "ev" }?.let { doubleArrayOf(it.lat, it.lon) }
         /** #078: the speed limit at the car's place on the line; null = no sign. */
         var limitKmh: Int? = null; private set
         private fun setLimit(kmh: Int?) {
@@ -624,7 +736,88 @@ object RouteLine {
             limitKmh = kmh
             log(linkedMapOf("what" to "limit", "kmh" to kmh))
         }
+        /** Route glance: "ลดเหลือ 60 ใน 450 ม." next to the limit sign; null = none. */
+        var limitNext: String? = null; private set
+        private val previewLogged = HashSet<String>() // "routeId|limit index" already logged; cleared with the destination
+        private var previewKey: String? = null; private var previewM: Int? = null // the change on the page and its shown metres
+        private fun setPreview(n: Triple<Int, Int, Int>?) {
+            val key = n?.let { "$routeId|${it.first}" }
+            previewM = countDown(previewKey, previewM, key, n?.third); previewKey = key
+            limitNext = n?.let { l -> previewM?.let(::distText)?.let { "ลดเหลือ ${l.second} ใน $it" } }
+            if (n == null || !previewLogged.add(key!!)) return
+            log(linkedMapOf("what" to "limit_preview", "kmh" to n.second, "m" to n.third))
+        }
+        private var routeAt = 0L                 // when [route]'s traffic was fetched
+        private var jamM: Int? = null; private var jamLoggedM = 0
+        private var jamOut = Double.NaN; private var jamOutRoute = -1 // where the car last left a jam at its end, on which line
+        private fun setJam(left: Int?, why: String, alongM: Double = Double.NaN) {
+            val was = jamM
+            if (left != null && was == null && jamOutRoute == routeId && jamBlocked(jamOut, alongM)) return // the end just passed: no flap
+            jamM = countDown("jam", was, "jam", left) // inside one jam the shown distance only goes down
+            if (left == null) {
+                if (was != null) { if (why == "end") { jamOut = alongM; jamOutRoute = routeId }; log(linkedMapOf("what" to "jam_exit", "why" to why, "m" to was)) }
+                return
+            }
+            if (was == null) { jamLoggedM = left; log(linkedMapOf("what" to "jam_enter", "m" to left)) }
+            else if (jamLoggedM - left >= JAM_LOG_M) { jamLoggedM = left; log(linkedMapOf("what" to "jam_progress", "m" to left)) }
+        }
+        private val reroute = Reroute()
+        private var impact: String? = null; private var impactAt = 0L
+        /** The line under the car: the reroute impact for [IMPACT_SHOW_MS], else the jam countdown; null = none. */
+        val glance get() = impact?.takeIf { clock - impactAt < IMPACT_SHOW_MS } ?: jamM?.let(::distText)?.let { "รถติดอีก $it" }
+        /** Milliseconds the impact message has left (0 = the glance is not it): the page hides it by itself then, even with no new fix. */
+        val glanceMs get() = if (impact != null && clock - impactAt < IMPACT_SHOW_MS) (IMPACT_SHOW_MS - (clock - impactAt)).toInt() else 0
+        private fun onImpact(i: Reroute.Impact, lat: Double, lon: Double, navText: String?, now: Long) {
+            val soc = TripRecorder.socNow; val avg = TripRecorder.planAvg
+            val pb = TripStore.arrivalPct(soc, i.beforeM - i.drivenM, avg); val pa = TripStore.arrivalPct(soc, i.afterM, avg)
+            val dPct = if (pb != null && pa != null) Math.round(pa - pb).toInt() else null
+            val dMin = Math.round(i.dSecs / 60.0).toInt()
+            // jumped like a new destination with no navinfo to say it is the same one, or the destination cannot be reached on that road: no message
+            val why = i.drop ?: when {
+                navText == null && destJumped(i.beforeM, i.afterM) -> "jump"
+                dest?.let { d -> dist(lat, lon, d.lat, d.lon) > i.afterM * 1.02 + 100 } == true -> "no_fit"
+                else -> null
+            }
+            val text = if (why == null) impactText(dMin, dPct) else null
+            if (text != null) { impact = text; impactAt = now }
+            log(linkedMapOf("what" to "impact", "beforeMin" to i.beforeS / 60, "afterMin" to i.afterS / 60, "beforeKm" to i.beforeM / 1000.0, "afterKm" to i.afterM / 1000.0,
+                "beforePct" to pb?.let { Math.round(it).toInt() }, "afterPct" to pa?.let { Math.round(it).toInt() }, "dMin" to dMin, "dPct" to dPct, "s" to i.elapsedS, "driven" to i.drivenM,
+                "shown" to (text != null), "why" to why))
+        }
         val hasDest get() = dest != null
+
+        /**
+         * Parking: the destination Maps is guiding to once it is confirmed (never a guess being checked), else null. Its Google place id is
+         * the pin's own, or (Maps' own point has none) a saved pin's when a name AND the place agree: a name alone is never identity.
+         */
+        var target: Parking.Target? = null
+            private set
+        private var parkingKey: String? = null
+        /** The lot the owner chose with a P button: guidance to it never gets a parking search of its own (also when Maps renames or resends it). */
+        private var parkLeg: Dest? = null
+        private var interruptedParking: Dest? = null
+        private var lastParkingM: Int? = null
+
+        fun updateParking(session: Parking.Session, snap: NavState.Snap) {
+            if (dest == null && !snap.active) parkLeg = null // guidance ended after arrival, even without another GPS fix
+            val remain = if (snap.active && !snap.rerouting) TurnText.parseSub(snap.sub)?.second else null
+            // A new trip may reuse the Maps notification after the route line has ended.
+            // The route can still loop around a block after straight-line arrival.
+            val previous = lastParkingM
+            val leftArrival = dest == null && previous != null && remain != null &&
+                remain > ARRIVE_M && (previous <= ARRIVE_M || remain - previous > ARRIVE_M)
+            if (!snap.active || snap.key != parkingKey || leftArrival) target = null
+            if (target == null || remain != null) lastParkingM = remain
+            session.update(snap.key, target, remain)
+        }
+
+        private fun parkingTarget(d: Dest): Parking.Target {
+            val label = (d.key ?: d.label)?.takeIf { it.isNotBlank() }
+            return Parking.Target(d.lat, d.lon, label, d.pin?.id ?: label?.let { bookId(parts(it).take(2).map(::norm).toSet(), d.lat, d.lon, SAME_PLACE_M) })
+        }
+
+        private fun bookId(names: Set<String>, lat: Double, lon: Double, withinM: Double): String? =
+            places().firstOrNull { p -> p.id != null && p.names.any { it in names } && dist(lat, lon, p.lat, p.lon) <= withinM }?.id
         /** The search card; MapSpikeService re-sends it when [statusVersion] changes. */
         var status: Status? = null; private set
         var statusVersion = 0; private set
@@ -645,9 +838,35 @@ object RouteLine {
         }
 
         /** A destination OJApp itself started a navigation to; replaces any guess. */
-        fun setDest(lat: Double, lon: Double, why: String, now: Long) { dropGuesses(); setStatus(null, now); start(lat, lon, why, now) }
+        fun setDest(lat: Double, lon: Double, why: String, now: Long) {
+            dropGuesses(); setStatus(null, now); start(lat, lon, why, now)
+            parkLeg = dest.takeIf { why == "parking" }
+        }
 
         private fun dropGuesses() { rs = null; rGen++; trip = null; tripNav = null }
+
+        /**
+         * Maps' own line from the newest hook at this destination, when its remaining length from ([lat], [lon]) fits Maps' text.
+         * Only within 150 m of the hook's point and with the car on that line (a line from before a reroute is not used). The place is Maps' own, so the display tolerance [lengthOk] applies, not the first-resolve check [lenAgrees]
+         * (car log 2026-12-15 18:21: a 32.8 km line against Maps' 31 km failed lenAgrees and passed lengthOk).
+         */
+        private fun hookLine(lat: Double, lon: Double, maps: Int?): Route? {
+            val d = dest ?: return null
+            val h = usedHook ?: return null
+            if (dist(d.lat, d.lon, h.lat, h.lon) > SAME_PLACE_M) return null
+            val ln = h.line?.takeIf { it.size >= 2 } ?: return null
+            val p = progress(ln, lat, lon)
+            return ln.takeIf { p.offM <= HOOK_OFF_M && lengthOk(ln.len - p.alongM, maps) }
+        }
+
+        /** Maps rerouted to the same place: its own line replaces ours. */
+        private fun adoptHook(ln: Route, maps: Int?, prev: Int?, now: Long) {
+            log(linkedMapOf("what" to "reroute", "why" to "hook", "maps" to maps, "prev" to prev, "mapsLine" to Math.round(ln.len).toInt()))
+            route = ln; routeId++; routeAt = now; rescan = true; offAt = 0; mismatchAt = 0; lenRefetches = 0; pushedAlong = Double.NaN; setJunction(null)
+        }
+
+        /** Each length refetch tries the other toll way. */
+        private fun wantLen() { want = "len"; lenRefetches++; tollFlip = !tollFlip }
 
         /** Maps' directions screen (LauncherTapService): a snapshot is a trip reading only when the origin is the car, the destination a real place and the route loaded. Nothing is asked of the network here. */
         fun onDirections(d: LauncherTap.Directions, now: Long) = accept(d, "screen", now)
@@ -668,8 +887,16 @@ object RouteLine {
         private fun keysAgree(a: String, b: String): Boolean = parts(a).map(::norm).toSet().intersect(parts(b).map(::norm).toSet()).isNotEmpty()
 
         private fun start(lat: Double, lon: Double, why: String, now: Long, label: String? = null, key: String? = null, pin: Pin? = null) {
+            // A new destination mid-navigation: score the old trip's forecasts now, not against the next trip's end.
+            if (dest != null) app?.let { runCatching { EnergyForecast.end(it, "new_dest") } }
             reset()
             dest = Dest(lat, lon, why, now, label, key, pin)
+            // Only Maps resolving the hand-off can resume it. A new explicit trip always wins.
+            interruptedParking?.let { lot ->
+                interruptedParking = null
+                if (pin != null && now - lot.setAt in 0..PENDING_MS &&
+                    dist(lat, lon, lot.lat, lot.lon) <= SAME_PLACE_M) parkLeg = lot
+            }
             log(linkedMapOf("what" to "dest", "why" to why))
         }
 
@@ -690,6 +917,7 @@ object RouteLine {
                 val names = LinkedHashSet(a.names)
                 (trip?.first ?: tripNav)?.let { k -> parts(k).take(2).forEach { names += norm(it) } }
                 val id = trip?.second?.takeIf { it.id != null && dist(a.lat, a.lon, it.lat, it.lon) <= ARRIVE_M }?.id
+                    ?: bookId(names, a.lat, a.lon, ARRIVE_M.toDouble()) // a hook pin has no id: keep the one this place already has
                 val p = Pin(names, a.lat, a.lon, id)
                 savePlace(p)
                 log(linkedMapOf("what" to "learned", "names" to p.names.size, "hasId" to (id != null), "key" to (trip != null)))
@@ -699,13 +927,16 @@ object RouteLine {
 
         /** The gauge map stopped (NavBridge stops it when Maps' notification goes), so no more fixes will end this trip. */
         fun onMapStop(now: Long) {
+            // Maps can drop its notification long enough to stop the gauge during a hand-off.
+            if (dest != null) interruptedParking = parkLeg?.takeIf { now - it.setAt in 0..PENDING_MS }
+            target = null; parkLeg = null
             saveArrival(now)
             arrival(NavState.Snap(), now)
             mapsTried = false; navKey = null; noNameLogged = false; dropGuesses(); setStatus(null, now)
             if (dest != null) clear("map_stop")
         }
 
-        /** Battery % at arrival from Maps' remaining metres, shown only when the rounded value changes (#73). */
+        /** Battery % at arrival from Maps' remaining metres (#73): low-battery check and log. The status bar distance reads NavState itself. */
         private fun arrival(snap: NavState.Snap, now: Long) {
             val remain = if (snap.active) TurnText.parseSub(snap.sub)?.second else null
             val plan = TripRecorder.planAvg
@@ -713,9 +944,8 @@ object RouteLine {
             val r = pct?.let { Math.round(it).toInt() }
             val trip = if (snap.active) TurnText.tripLine(snap.sub) else null
             if (!snap.active) LowBattAlert.reset() else app?.let { LowBattAlert.check(it, r, remain, dest?.lat, dest?.lon, dest?.label) } // plan 077
-            if ((trip to r) == arrShown) return
-            arrShown = trip to r
-            StatusPills.arrival(trip, r)
+            if ((trip to r) == arrLogged) return
+            arrLogged = trip to r
             if (r != null && now - arrLogAt >= 60_000) {
                 arrLogAt = now
                 log(linkedMapOf("what" to "arrive", "pct" to r, "soc" to TripRecorder.socNow, "avg" to TripRecorder.avgNow, "plan" to plan, "learn" to TripRecorder.learnedAvg?.first, "conf" to TripRecorder.learnedAvg?.second, "remain" to remain))
@@ -832,23 +1062,25 @@ object RouteLine {
             rs = null
             start(pin.lat, pin.lon, pin.src, now, pin.label, r.key.ifEmpty { null }, pin) // no text: a later navinfo text is not a "change"
             if (r.from != "hook") trip = r.key to pin // a hook-only trip has no text: nothing to learn as a name
-            this.route = route; routeId++; rescan = true; fetches = 1; lastFetchAt = now; tollFlip = r.tolls != baseNoTolls()
+            this.route = route; routeId++; routeAt = now; rescan = true; fetches = 1; lastFetchAt = now; tollFlip = r.tolls != baseNoTolls()
             setStatus(Status.Found(r.key.ifEmpty { "ปลายทางของ Maps" }, when (pin.src) { "google", "hook" -> "google"; "tomtom" -> "tomtom"; else -> "saved" }), now)
         }
 
-        private fun reset() {
+        private fun reset(keepParking: Boolean = false) {
+            if (!keepParking) { target = null; lastParkingM = null }
+            impact = null; previewLogged.clear()
             gen++; dest = null; route = null; rescan = false; seg = 0; started = false; goneAt = 0; offAt = 0; mismatchAt = 0; lenHidden = false
             lenRefetches = 0; tollFlip = false; want = null; inFlight = false; lastFetchAt = 0; fails = 0; fetches = 0; lastMaps = null; reroutedAt = 0
             draw(null)
         }
 
-        private fun clear(why: String) { reset(); log(linkedMapOf("what" to "end", "why" to why)) }
+        private fun clear(why: String) { if (why == "nav_end" || why == "never_started") parkLeg = null; app?.let { runCatching { EnergyForecast.end(it, why) } }; reset(keepParking = why == "arrived"); log(linkedMapOf("what" to "end", "why" to why)) }
 
         private fun draw(pts: List<DoubleArray>?, jams: List<Pair<Int, List<DoubleArray>>> = emptyList()) {
             shown = pts != null
             val next = if (pts == null) "[]" else toJs(pts)
             val nextJams = jamsToJs(jams)
-            if (pts == null) { pushedAlong = Double.NaN; setGuide(null); setLimit(null); setJunction(null) }
+            if (pts == null) { pushedAlong = Double.NaN; setGuide(null); setLimit(null); setJunction(null); setPreview(null); setJam(null, "hidden") }
             if (next != js || nextJams != jamsJs) { js = next; jamsJs = nextJams; version++ }
         }
 
@@ -857,6 +1089,9 @@ object RouteLine {
             arrival(snap, now)
             status?.let { if (it is Status.Found && now - statusAt >= FOUND_MS || it is Status.NotFound && now - statusAt >= NOT_FOUND_MS) setStatus(null, now) }
             val navText = nav?.dest?.trim()?.takeIf { it.length >= 2 }
+            // The route line ends at 60 m. Keep parking through the final approach on the same guidance.
+            if (dest == null && target != null && (!snap.active || snap.key != parkingKey ||
+                    navText != null && target?.label?.let { !keysAgree(navText, it) } == true)) target = null
             // plan 060: the course only while moving (parked = held / stale), so the route starts the way the car drives
             val hdg = if (speedKmh > OFF_KMH && bearing.isFinite()) Math.round(bearing).toInt().mod(360) else null
             lastSecs = TurnText.parseSub(snap.sub)?.first ?: lastSecs
@@ -868,7 +1103,7 @@ object RouteLine {
             if (hk != null && mapsTried && (dest == null || dest?.pin != null)) {
                 val u = usedHook // the point already looked at (its check may still be running)
                 if (dest?.let { d -> d.pin?.src != "book" && dist(d.lat, d.lon, hk.lat, hk.lon) <= SAME_PLACE_M } == true || u != null && dist(u.lat, u.lon, hk.lat, hk.lon) <= SAME_PLACE_M) usedHook = hk // a new line to the same place
-                else { log(linkedMapOf("what" to "dest_changed", "why" to "hook", "from" to dest?.why)); if (dest != null) clear("dest_changed"); dropGuesses(); mapsTried = false }
+                else { log(linkedMapOf("what" to "dest_changed", "why" to "hook", "from" to dest?.why)); if (dest != null) clear("dest_changed") else target = null; dropGuesses(); mapsTried = false }
             } else if (hk != null && dest != null && dest?.pin == null) usedHook = hk
             if (!snap.active) { mapsTried = false; noNameLogged = false; navKey = null; usedHook = null; dropGuesses(); setStatus(null, now) }
             else if (dest != null) mapsTried = true
@@ -880,6 +1115,9 @@ object RouteLine {
                     if (!noNameLogged) { noNameLogged = true; setStatus(Status.NotFound("no_name"), now); log(linkedMapOf("what" to "end", "why" to "no_name")) }
                 } else if (TurnText.parseSub(snap.sub) != null) { mapsTried = true; resolveStart(key.first, key.second, lat, lon, hdg, snap, nav, now, hk) }
             }
+            if (dest == null && !snap.active) parkLeg = null
+            // the destination as known now (our pin, else navinfo's text, which can be null between frames): a reroute is reported only when it did not change
+            reroute.onFix(snap, dest ?: navText, speedKmh, now)?.let { onImpact(it, lat, lon, navText, now) }
             val d = dest ?: return
             // also covers a tap made while the gauge map was off: a destination older than 3 min is never tied to a later trip
             if (!started && now - d.setAt > PENDING_MS) return clear("never_started")
@@ -890,6 +1128,11 @@ object RouteLine {
                 return
             }
             started = true; goneAt = 0
+            if (target == null) {
+                // The same place as the chosen lot (Maps' own point, a resend, a new key after Maps renamed it) is the same leg; any other place ends it.
+                if (parkLeg?.let { dist(d.lat, d.lon, it.lat, it.lon) <= SAME_PLACE_M } != true) { parkLeg = null; target = parkingTarget(d) }
+            }
+            parkingKey = snap.key
             if (dist(lat, lon, d.lat, d.lon) < ARRIVED_M) return clear("arrived")
             val maps = TurnText.parseSub(snap.sub)?.second
             val rerouting = snap.rerouting
@@ -903,10 +1146,18 @@ object RouteLine {
             val lastMapsBefore = lastMaps
             val jumped = now - reroutedAt > REROUTE_QUIET_MS && destJumped(lastMapsBefore, maps)
             if (maps != null) lastMaps = maps
+            // car log 2026-12-15 18:21: Maps took the expressway, 20 -> 31 km, and its destination hook brought a new line to the SAME place 0.8 s earlier.
+            // That is a reroute: keep the destination and draw Maps' new line. No usable hook line = the old rule below.
+            if (jumped && !navChanged && !screenChanged) hookLine(lat, lon, maps)?.let { ln ->
+                adoptHook(ln, maps, lastMapsBefore, now)
+                want = null
+                return
+            }
             if (navChanged || screenChanged || jumped) {
                 log(linkedMapOf("what" to "dest_changed", "why" to if (navChanged) "navinfo" else if (screenChanged) "screen" else "jump", "from" to d.why, "maps" to maps, "prev" to lastMapsBefore))
                 clear("dest_changed")
                 mapsTried = false; dropGuesses()
+                if (jumped && !navChanged && !screenChanged) usedHook = null // the live hook was consumed this frame; let the next frame resolve from it (car log 2026-12-15: it never did)
                 return
             }
             if (rerouted) want = "reroute"
@@ -921,10 +1172,19 @@ object RouteLine {
 
             val remain = r.len - p.alongM
             val ok = lengthOk(remain, maps)
+            // car log 2026-12-22 18:44: Maps found a shorter way (18 -> 15 km, no jump) and its new line was already here, but the old line was hidden
+            // for 32 s. Draw Maps' line at once and ask Google for the same way (jams, limits), the other toll way first as below.
+            // The same when the length fits but the roads are not Maps' (photo 18:55).
+            val unseen = roadsOf?.let { it.first === r && it.second === usedHook } != true
+            if (!ok || unseen) hookLine(lat, lon, maps)?.also { roadsOf = r to usedHook }?.takeIf { it !== r && (!ok || !sameRoads(r, it, lat, lon)) }?.let { ln ->
+                adoptHook(ln, maps, lastMapsBefore, now)
+                if (want == null) wantLen()
+                return
+            }
             lenHidden = !ok
             if (ok) mismatchAt = 0L else {
                 if (mismatchAt == 0L) mismatchAt = now
-                if (now - mismatchAt >= LEN_MS && lenRefetches < MAX_LEN_REFETCH && want == null) { want = "len"; lenRefetches++; tollFlip = !tollFlip } // each length refetch tries the other toll way
+                if (now - mismatchAt >= LEN_MS && lenRefetches < MAX_LEN_REFETCH && want == null) wantLen()
             }
             if (!ok && shown) log(linkedMapOf("what" to "hide", "why" to "len", "route" to remain.toInt(), "maps" to maps))
             if (!ok) draw(null)
@@ -932,8 +1192,13 @@ object RouteLine {
                 val turnM = TurnText.distanceMeters(snap.title)
                 setGuide(guide(r, p.alongM, turnM, guideAt)); setLimit(limitAt(r, p.alongM))
                 app?.let { Incidents.tick(it, r, p.alongM, System.currentTimeMillis()) } // plan 109
+                app?.let { runCatching { EnergyForecast.tick(it, r, p.alongM) } } // shadow mode: logs only, never breaks the line
                 // plan 107: never while a refetch is pending (reroute / off route / length mismatch = the line is suspect) or Maps is rerouting
-                setJunction(if (want != null || rerouting) null else junction(r, routeId, snap.key, p.alongM, turnM, google, if (moving) headingDiff(bearing, p.bearing) else null, snap.text))
+                val suspect = want != null || rerouting // a refetch is pending or Maps is rerouting: the line may not be the route
+                setPreview(if (suspect || offAt != 0L) null else nextLower(r, p.alongM))
+                val stale = now - routeAt > JAM_MAX_AGE_MS
+                setJam(if (suspect || stale) null else jamLeft(r, p.alongM), if (stale) "stale" else if (suspect) "reroute" else "end", p.alongM)
+                setJunction(if (suspect) null else junction(r, routeId, snap.key, p.alongM, turnM, google, if (moving) headingDiff(bearing, p.bearing) else null, snap.text, junctionKey))
             }
             if (ok && (!shown || pushedAlong.isNaN() || abs(p.alongM - pushedAlong) >= PUSH_STEP_M)) { pushedAlong = p.alongM; draw(window(r, p), jamWindow(r, p)) }
             // the old line stays up until the new one arrives; a rerouting frame has no distance yet, so wait for the next one
@@ -955,17 +1220,24 @@ object RouteLine {
             inFlight = false
             if (r == null) { fails++; log(linkedMapOf("what" to "fetch", "ok" to false, "err" to err, "why" to q.why, "ms" to ms)); return }
             // a pin found by matching is checked again on every new line (plan 035): a route that no longer agrees with Maps within the
-            // near-miss tolerance max(400 m, 5 %) means it was the wrong place, so no line rather than a wrong one. The hook pin is Maps' own.
+            // near-miss tolerance max(400 m, 5 %) means it was the wrong place, so no line rather than a wrong one. The hook pin is Maps' own,
+            // and so is a pin at the place Maps' hook gave: there it is Google's road that differs (car log 2026-12-25 11:05: 166 km against 140).
             val pin = dest?.pin
-            if (pin != null && pin.src != "hook" && r.src != "tomtom" && q.len != null && abs(r.len - q.len) > max(400.0, 0.05 * q.len)) { // a TomTom length is no evidence (one Google timeout)
+            val confirmed = dest?.let { d -> usedHook?.let { dist(d.lat, d.lon, it.lat, it.lon) <= SAME_PLACE_M } } == true
+            if (pin != null && pin.src != "hook" && !confirmed && r.src != "tomtom" && q.len != null && abs(r.len - q.len) > max(400.0, 0.05 * q.len)) { // a TomTom length is no evidence (one Google timeout)
                 log(linkedMapOf("what" to "pin", "ok" to false, "src" to pin.src, "hasId" to (pin.id != null), "route" to r.len.toInt(), "maps" to q.len, "why" to "recheck"))
                 trip = null; setStatus(Status.NotFound("recheck"), clock)
                 return clear("recheck")
             }
-            fails = 0; route = r; routeId++; setJunction(null)
+            // car log 2026-12-15 18:18:09: Google 21.3 km against Maps' 32 km replaced Maps' own 31.6 km line and the line was hidden.
+            // A hook pin is Maps' own place: when this answer disagrees with Maps and the newest hook line agrees, keep the hook line.
+            // The same when it takes other roads than Maps.
+            val keep = q.len?.let { len -> hookLine(q.fromLat, q.fromLon, len)?.takeIf { !lengthOk(r.len, len) || !sameRoads(r, it, q.fromLat, q.fromLon) } }
+            fails = 0; if (keep == null) routeAt = clock; route = keep ?: r; routeId++; setJunction(null)
             rescan = true; want = null; offAt = 0; mismatchAt = 0; pushedAlong = Double.NaN
+            if (keep != null && lenRefetches < MAX_LEN_REFETCH) wantLen()
             log(linkedMapOf("what" to "fetch", "ok" to true, "pts" to r.size, "len" to r.len.toInt(), "maps" to q.len, "ms" to ms, "why" to q.why, "hdg" to q.hdg, "noTolls" to q.noTolls, "traffic" to r.jams.size, "delay" to r.jams.sumOf { it.delayS },
-                "src" to r.src, "gerr" to r.gerr, "rerr" to r.rerr, "hasId" to (q.toId != null)))
+                "src" to r.src, "gerr" to r.gerr, "rerr" to r.rerr, "hasId" to (q.toId != null), "kept" to (keep != null)))
         }
     }
 
@@ -978,6 +1250,7 @@ object RouteLine {
         { app?.let(Prefs::places) ?: emptyList() }, { p -> app?.let { Prefs.setPlaces(it, mergePin(Prefs.places(it), p)) } }, ::startGeocode, { noTolls })
 
     val version get() = core.version
+    fun updateParking(session: Parking.Session, snap: NavState.Snap) = core.updateParking(session, snap)
     val js get() = core.js
     val jamsJs get() = core.jamsJs
     val thenKind get() = core.thenKind
@@ -987,6 +1260,11 @@ object RouteLine {
     val tag get() = core.tag
     val src get() = core.src
     val limitKmh get() = core.limitKmh
+    val limitNext get() = core.limitNext
+    val glance get() = core.glance
+    val glanceMs get() = core.glanceMs
+    /** The destination OJApp knows for the running navigation, or null (also for a charging stop: no home leg from there). */
+    val destPoint get() = core.destPoint
     val statusVersion get() = core.statusVersion
     val searchJs get() = searchArgs(if (Edition.PUBLIC) null else core.status) // public: no Worker geocode, so no search card
 
@@ -1005,11 +1283,14 @@ object RouteLine {
     /** The last car fix MapSpikeService gave (plan 042: biases the voice geocode); null until the gauge map has had one. */
     @Volatile var lastFix: DoubleArray? = null
         private set
+    /** SystemClock.elapsedRealtime of [lastFix]; it is never cleared when the gauge map stops. */
+    @Volatile var lastFixAt = 0L
+        private set
 
     /** From MapSpikeService.onFix; bounded arithmetic only, never throws into it. */
     fun onFix(c: Context, lat: Double, lon: Double, speedKmh: Double, bearing: Double, snap: NavState.Snap) =
         guard {
-            app = c.applicationContext; lastFix = doubleArrayOf(lat, lon)
+            app = c.applicationContext; lastFix = doubleArrayOf(lat, lon); lastFixAt = android.os.SystemClock.elapsedRealtime()
             try { core.onFix(lat, lon, speedKmh, bearing, snap, System.currentTimeMillis(), NavState.google(snap), NavState.info(), NavState.hook()) }
             catch (t: Throwable) { core.setJunction(null); throw t } // plan 107: a failed fix never leaves the last junction picture up
         }
@@ -1029,14 +1310,14 @@ object RouteLine {
     private fun guard(f: () -> Unit) { try { f() } catch (t: Throwable) { try { log(linkedMapOf("what" to "error", "err" to t.toString())) } catch (_: Throwable) {} } }
 
     /** Blocking GET on the Worker: (body, null) or (null, error). */
-    internal fun workerGet(path: String, query: String): Pair<String?, String?> {
+    internal fun workerGet(path: String, query: String, connectMs: Int = 10_000, readMs: Int = 15_000): Pair<String?, String?> {
         val base = EvStations.evEndpoint(BuildConfig.UPLOAD_URL, path)
         val token = BuildConfig.UPLOAD_TOKEN
         if (base == null || token.isBlank()) return null to "not_configured"
         return try {
             val conn = URL("$base?$query").openConnection() as HttpURLConnection
             try {
-                conn.connectTimeout = 10_000; conn.readTimeout = 15_000
+                conn.connectTimeout = connectMs; conn.readTimeout = readMs
                 conn.setRequestProperty("Authorization", "Bearer $token")
                 val code = conn.responseCode
                 if (code != 200) null to "http $code" else conn.inputStream.bufferedReader().use { it.readText() } to null
@@ -1090,5 +1371,6 @@ object RouteLine {
     private fun log(fields: Map<String, Any?>) {
         val c = app ?: return
         ProbeLog.post(c, "route", fields)
+        if (fields["what"] == "end" && fields["why"] == "arrived") lastFix?.let { TripResume.onArrived(c, it) }
     }
 }

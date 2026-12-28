@@ -111,6 +111,7 @@ class VoiceToolsTest {
         assertEquals(Cmd.Navigate("บางแสน", true), p("navigate", """{"destination":"บางแสน","avoid_tolls":true}"""))
         assertEquals("google.navigation:q=13.1,100.9&mode=d&avoid=t", VoiceTools.navUri("13.1,100.9", true))
         assertEquals("google.navigation:q=x&mode=d", VoiceTools.navUri("x", false))
+        assertEquals("https://www.google.com/maps/dir/?api=1&destination=13.100000,100.900000&travelmode=driving&dir_action=navigate", VoiceTools.navUri("13.1,100.9", false))
         assertTrue(p("trip_go", """{"stop":"yes"}""") is Cmd.Bad)
         // every declared name parses to something other than "unknown function"
         val d = VoiceTools.declarations()
@@ -197,5 +198,26 @@ class VoiceToolsTest {
         assertTrue(line, line.startsWith("ค้นหา ลาบานูน ใน YouTube แล้ว เจอ 1) ยาม - Labanoon [Official Audio] ช่อง MusicbugsOfficial ยาว 4:10 2) ฝุ่น & คนหลงทาง ช่อง Genierock"))
         assertEquals(Cmd.YouTubePick(2), p("youtube_pick", """{"number":2}"""))
         assertTrue(p("youtube_pick") is Cmd.Bad)
+    }
+
+    @Test fun roundTripOk_needsHomeAwayFromItAndAUsablePercent() {
+        val home = doubleArrayOf(13.75, 100.50)
+        assertTrue(VoiceTools.roundTripOk(home, 13.85, 100.50, 36.0, 16.0))
+        assertFalse(VoiceTools.roundTripOk(null, 13.85, 100.50, 36.0, 16.0)) // no Home point
+        assertFalse(VoiceTools.roundTripOk(home, 13.752, 100.50, 36.0, 16.0)) // the destination is home (~220 m)
+        assertFalse(VoiceTools.roundTripOk(home, 13.85, 100.50, null, 16.0))
+        assertFalse(VoiceTools.roundTripOk(home, 13.85, 100.50, -4.0, 16.0)) // cannot even reach the destination
+        assertFalse(VoiceTools.roundTripOk(home, 13.85, 100.50, 36.0, null))
+    }
+
+    @Test fun homeLeg_cachePerPointAndShortTimeout() {
+        val home = doubleArrayOf(13.75, 100.50)
+        val key = VoiceTools.homeKey(13.85001, 100.50001, home)
+        assertEquals(key, VoiceTools.homeKey(13.85003, 100.50002, home)) // same pin re-resolved a few metres away
+        assertNotEquals(key, VoiceTools.homeKey(13.86, 100.50, home))
+        assertEquals(21_000, VoiceTools.cachedHome(key to 21_000, key))
+        assertNull(VoiceTools.cachedHome(key to 21_000, VoiceTools.homeKey(13.86, 100.50, home)))
+        assertNull(VoiceTools.cachedHome(null, key))
+        assertTrue(VoiceTools.HOME_CONNECT_MS + VoiceTools.HOME_READ_MS <= 4_000)
     }
 }

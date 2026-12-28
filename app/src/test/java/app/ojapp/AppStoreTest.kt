@@ -43,12 +43,8 @@ class AppStoreTest {
         assertEquals(AppStore.State.DOWNGRADE, AppStore.state(8, a))
     }
 
-    @Test fun testChannelStateTable() {
-        val a = AppStore.parseCatalog("""{"apps":[${entry()}]}""").single()
-        assertEquals(AppStore.State.INSTALL, AppStore.state(null, a, test = true))
-        assertEquals(AppStore.State.UPDATE, AppStore.state(6, a, test = true))
-        assertEquals(AppStore.State.REINSTALL, AppStore.state(7, a, test = true))
-        assertEquals(AppStore.State.DOWNGRADE, AppStore.state(8, a, test = true))
+    @Test fun noTestChannelState() {
+        assertFalse(AppStore.State.values().any { it.name == "REINSTALL" })
     }
 
     private fun split(n: Int, s: String = sha) = """{"file":"com.example.app-7-config.$n.apk","bytes":10,"sha256":"$s"}"""

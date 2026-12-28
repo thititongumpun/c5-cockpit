@@ -21,6 +21,26 @@ object TgText {
         return parts.joinToString(" · ")
     }
 
+    private const val PARK = " · จอด " // marks the owner's opt-in parking suffix; never in a trip summary
+
+    /** ` · จอด 15 ธ.ค. 18:02 https://maps.google.com/?q=lat,lon`, dated with the fix time; "" with no point. */
+    fun parkingLink(point: ParkedCar.Point?, fmt: java.text.DateFormat = java.text.SimpleDateFormat("d MMM HH:mm", Locale("th"))): String =
+        point?.let { "$PARK${fmt.format(java.util.Date(it.atMs))} https://maps.google.com/?q=${"%.6f".format(Locale.US, it.lat)},${"%.6f".format(Locale.US, it.lon)}" } ?: ""
+
+    /** The single car-off message: the trip summary, plus the parking link only when the owner opted in. */
+    fun tripMessage(t: Trip, parked: ParkedCar.Point?, share: Boolean, fmt: java.text.DateFormat? = null): String =
+        trip(t) + when {
+            !share -> ""
+            parked == null -> PARK + "ไม่มีพิกัด"
+            fmt == null -> parkingLink(parked)
+            else -> parkingLink(parked, fmt)
+        }
+
+    fun stripParking(text: String) = text.substringBefore(PARK)
+    fun scrub(outbox: List<String>) = outbox.map(::stripParking)
+    /** A failed send joins the outbox as is, or as the summary only once sharing was revoked. */
+    fun queue(outbox: List<String>, text: String, keepLink: Boolean) = outbox + if (keepLink) text else stripParking(text)
+
     /** The resting 12 V, 3 min after car off: `12V 13.1 V (ดับรถแล้ว 3 นาที)`, or the ⚠️ alert when low. */
     fun rest(v: Double): String =
         if (Telemetry.restLowV12(v)) "⚠️ แบต 12V ต่ำ ${f1(v)} V (ดับรถแล้ว 3 นาที) ควรเช็คแบต" else "12V ${f1(v)} V (ดับรถแล้ว 3 นาที)"
@@ -75,17 +95,41 @@ object Tg {
     private const val REST_MS = 3 * 60_000L // the head unit stays awake ~5 min after car off; by 3 min the DC-DC has stopped
 
     private val outboxLock = Any()
+    private val parkGen = java.util.concurrent.atomic.AtomicInteger() // bumped by every opt-out / deletion
+
+    /** A parking link may still go out: opted in, no revocation since [gen] was read, no scrub pending (persisted). */
+    private fun keepLink(c: Context, gen: Int) = Prefs.tgParking(c) && !Prefs.tgParkScrub(c) && parkGen.get() == gen
+
+    /** Under [outboxLock]: finish a pending scrub, also one left by a process that died before it ran. */
+    private fun scrubIfPending(c: Context) {
+        if (!Prefs.tgParkScrub(c)) return
+        Prefs.setTgOutbox(c, TgText.scrub(Prefs.tgOutbox(c))); Prefs.setTgParkScrub(c, false)
+    }
 
     /** Blocking: send [text], or keep it in the outbox for [flush] when there is no network (car 2026-12-12 11:06: a delayed trip message died with UnknownHostException). */
-    private fun send(c: Context, what: String, text: String) {
-        if (!notify(c, what, text)) synchronized(outboxLock) { Prefs.setTgOutbox(c, Prefs.tgOutbox(c) + text) }
+    private fun send(c: Context, what: String, text: String, gen: Int = parkGen.get()) {
+        val body = if (keepLink(c, gen)) text else TgText.stripParking(text)
+        if (!notify(c, what, body)) synchronized(outboxLock) { Prefs.setTgOutbox(c, TgText.queue(Prefs.tgOutbox(c), body, keepLink(c, gen))) }
     }
 
     /** Blocking, from each log upload (AutoUpload): resend what failed earlier, oldest first; stops at the first failure. */
     fun flush(c: Context) = synchronized(outboxLock) {
+        scrubIfPending(c)
         val left = Prefs.tgOutbox(c).toMutableList()
-        while (left.isNotEmpty() && notify(c, "outbox", left.first())) left.removeAt(0)
+        while (left.isNotEmpty()) {
+            val t = if (keepLink(c, parkGen.get())) left.first() else TgText.stripParking(left.first())
+            if (!notify(c, "outbox", t)) break
+            left.removeAt(0)
+        }
         Prefs.setTgOutbox(c, left)
+    }
+
+    /** Main thread, on opt-out or parked-point deletion: unsent parking links leave the outbox (trip summaries stay).
+     *  The scrub waits for the outbox lock on its own thread, so the UI never waits on a send; sends meanwhile drop the link. */
+    fun revokeParking(c: Context) {
+        val app = c.applicationContext
+        Prefs.setTgParkScrub(app, true); parkGen.incrementAndGet()
+        Thread { try { synchronized(outboxLock) { scrubIfPending(app) } } catch (_: Throwable) {} }.start()
     }
 
     @Volatile private var tripWaits = false // owner 2026-12-12: the resting 12 V follows every trip message, not only a low one
@@ -114,9 +158,11 @@ object Tg {
     }
 
     /** Main thread, from [TripRecorder.end] once a car-off trip is saved. */
-    fun tripSaved(c: Context, t: Trip) {
+    fun tripSaved(c: Context, t: Trip, parked: ParkedCar.Point? = null) {
         if (!Prefs.tgNotify(c)) return
         tripWaits = true
-        Thread { try { send(c, "trip", TgText.trip(t)) } catch (_: Throwable) {} }.start() // at once: the Wi-Fi is gone seconds after car off
+        val gen = parkGen.get()
+        val text = TgText.tripMessage(t, parked, Prefs.tgParking(c)) // snapshot now; [parked] = this car off's own capture only
+        Thread { try { send(c, "trip", text, gen) } catch (_: Throwable) {} }.start() // at once: the Wi-Fi is gone seconds after car off
     }
 }

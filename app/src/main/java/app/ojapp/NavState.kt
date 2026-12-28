@@ -59,6 +59,12 @@ object NavState {
     fun setHook(h: RouteLine.Hook, now: Long = System.currentTimeMillis()) { hook = HookAt(h, now) }
     fun hook(now: Long = System.currentTimeMillis()): RouteLine.Hook? = hook?.takeIf { now - it.at in 0..RouteLine.SCREEN_MS }?.h
 
+    /** A trip can end while the notification listener is disconnected. */
+    fun reconcile(activeKeys: Collection<String>) {
+        val key = current.key ?: return
+        if (key !in activeKeys) clear(key)
+    }
+
     /** Clears only if [key] is the notification currently shown. */
     @Synchronized fun clear(key: String) {
         if (current.key != key) return

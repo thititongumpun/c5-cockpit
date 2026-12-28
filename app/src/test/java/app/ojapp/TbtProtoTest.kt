@@ -1,31 +1,17 @@
 package app.ojapp
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 class TbtProtoTest {
     @Test fun homeAnswer_onlyWhenHomeSet() {
         assertEquals(mapOf("CODE" to 119, "DATA" to 19), TbtProto.homeAnswer("13.8,100.5"))
         org.junit.Assert.assertNull(TbtProto.homeAnswer(null))
     }
-    @Test fun ownEcho_window() {
-        assertEquals(true, TbtProto.isOwnEcho(1000, 1000)); assertEquals(true, TbtProto.isOwnEcho(3000, 1000))
-        assertEquals(false, TbtProto.isOwnEcho(3001, 1000)); assertEquals(false, TbtProto.isOwnEcho(900, 1000))
-        assertEquals(false, TbtProto.isOwnEcho(1000, TbtProto.NEVER))
-    }
-    @Test fun takeOwn_oneEchoPerSend() {
-        TbtProto.noteSent(202, 1000, true); assertEquals(true, TbtProto.takeOwn(202, 1100)); assertEquals(null, TbtProto.takeOwn(202, 1200))
-        TbtProto.noteSent(202, 10_000, false); assertEquals(false, TbtProto.takeOwn(202, 10_100))
-        TbtProto.noteSent(202, 20_000, true); TbtProto.noteSent(202, 20_500, true)
-        assertNotNull(TbtProto.takeOwn(202, 20_600)); assertNotNull(TbtProto.takeOwn(202, 20_700)); assertEquals(null, TbtProto.takeOwn(202, 20_800))
-        TbtProto.noteSent(203, 30_000, true); assertEquals(null, TbtProto.takeOwn(202, 30_100)); assertEquals(null, TbtProto.takeOwn(203, 32_001))
-        TbtProto.noteSent(202, 40_000, true); TbtProto.noteSent(202, 45_000, true)
-        assertEquals(true, TbtProto.takeOwn(202, 45_100)); assertEquals(null, TbtProto.takeOwn(202, 45_200))
-    }
-    @Test fun takeOwn_gaugeBoxCodesIsolated() {
-        TbtProto.noteSent(202, 60_000, true); TbtProto.noteSent(205, 60_010, true); TbtProto.noteSent(207, 60_310, true)
-        assertEquals(true, TbtProto.takeOwn(205, 60_050)); assertEquals(null, TbtProto.takeOwn(205, 60_060))
-        assertEquals(true, TbtProto.takeOwn(207, 60_350)); assertEquals(null, TbtProto.takeOwn(207, 60_360))
-        assertEquals(true, TbtProto.takeOwn(202, 60_400)); assertEquals(null, TbtProto.takeOwn(202, 60_410))
+    @Test fun marked_everyFrameButThe201() {
+        (TbtProto.start() + TbtProto.teardown() + listOf(mapOf("CODE" to 205), mapOf("CODE" to 207), TbtProto.homeAnswer("1,2")!!)).forEach {
+            assertEquals(it + (TbtProto.OWN to true), TbtProto.marked(it, true)); assertEquals(false, TbtProto.marked(it, false)[TbtProto.OWN])
+        }
+        val turn = TbtProto.frame201(3, 150, 10, 1, 1, 1, 1L, TbtProto.MARK, "")
+        assertEquals(turn, TbtProto.marked(turn, false)) // known by CURRENT_ROAD
     }
     @Test fun frame201_types() {
         val f = TbtProto.frame201(3, 150, 10, 14000, 2160, 14000, 1_795_262_160L, TbtProto.MARK, "ถนน")

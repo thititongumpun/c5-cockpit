@@ -83,9 +83,6 @@ object Prefs {
     fun lowBattToday(c: Context, day: String) = if (p(c).getString("lowBattDay", "") == day) p(c).getInt("lowBattN", 0) else 0
     fun bumpLowBatt(c: Context, day: String) = p(c).edit().putString("lowBattDay", day).putInt("lowBattN", lowBattToday(c, day) + 1).apply()
     fun favKeyCam(c: Context) = p(c).getBoolean("favKeyCam", false)
-    /** Plan 113: ระบบ → แอป also lists store/test.json (default off) */
-    fun storeTest(c: Context) = p(c).getBoolean("storeTest", false)
-    fun setStoreTest(c: Context, on: Boolean) = p(c).edit().putBoolean("storeTest", on).apply()
     fun setFavKeyCam(c: Context, on: Boolean) = p(c).edit().putBoolean("favKeyCam", on).apply()
     /** #29: auto-launch selected apps at car READY after car-off > 60 s (default off) */
     fun autoLaunch(c: Context) = p(c).getBoolean("autoLaunch", false)
@@ -133,6 +130,12 @@ object Prefs {
     /** #87: Telegram trip + monthly summaries (the Worker sends them); [tgMonthSent] = "YYYY-MM" of the last month already sent. */
     fun tgNotify(c: Context) = p(c).getBoolean("tgNotify", true)
     fun setTgNotify(c: Context, on: Boolean) = p(c).edit().putBoolean("tgNotify", on).apply()
+    /** Owner opt-in: append the parked point to the car-off Telegram message. Off by default; never backed up. */
+    fun tgParking(c: Context) = p(c).getBoolean("tgParking", false)
+    fun setTgParking(c: Context, on: Boolean) = p(c).edit().putBoolean("tgParking", on).apply()
+    /** Set on the UI thread when parking links must leave the outbox; cleared once scrubbed (survives a process death). */
+    fun tgParkScrub(c: Context) = p(c).getBoolean("tgParkScrub", false)
+    fun setTgParkScrub(c: Context, on: Boolean) = p(c).edit().putBoolean("tgParkScrub", on).apply()
     /** Telegram texts that failed to send (no network after car off: the pocket Wi-Fi loses power, the car SIM has no DNS); sent on the next upload. */
     fun tgOutbox(c: Context): List<String> = p(c).getString("tgOutbox", null)?.let { org.json.JSONArray(it) }?.let { a -> (0 until a.length()).map(a::getString) } ?: emptyList()
     fun setTgOutbox(c: Context, v: List<String>) = p(c).edit().putString("tgOutbox", org.json.JSONArray(v.takeLast(10)).toString()).apply()

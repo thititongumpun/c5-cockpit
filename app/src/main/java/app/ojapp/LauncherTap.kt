@@ -18,7 +18,7 @@ object LauncherTap {
     fun isNavCard(pkg: String?, viewId: String?): Boolean = viewId?.substringAfter(":id/", "") in (ids[pkg] ?: emptySet())
     /** Drive-to-home URI for the launcher's ⌂ button when a home point is saved; null = just open Maps. */
     fun homeNav(viewId: String?, home: String?): String? =
-        if (home != null && viewId == "$LAUNCHER:id/iv_nav_home") "google.navigation:q=$home&mode=d" else null
+        if (home != null && viewId == "$LAUNCHER:id/iv_nav_home") VoiceTools.navUri(home, false) else null
     /** The launcher's ☆ (favourites) button on the nav card opens OJApp instead of Maps (owner 2026-11-24). */
     fun opensOjApp(viewId: String?): Boolean = viewId == "$LAUNCHER:id/iv_nav_collect"
     /** The launcher's card editor (cards + wallpaper pages) and its wallpaper preview: BaseCardConstraintLayout opens the first

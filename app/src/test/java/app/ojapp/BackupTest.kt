@@ -22,6 +22,14 @@ class BackupTest {
         assertEquals(setOf("home"), Backup.decode(raw)!!.prefs.keys)
     }
 
+    @Test fun parkingConsentAndQueuedLinksNeverLeaveTheCar() {
+        val s = Backup.encode(mapOf("home" to "1,2", "tgNotify" to true, "tgParking" to true, "tgOutbox" to "[\"x https://maps.google.com/?q=1,2\"]", "tgParkScrub" to true), emptyMap<String, Any>(), 1L)
+        assertFalse(s.contains("tgParking")); assertFalse(s.contains("tgOutbox")); assertFalse(s.contains("tgParkScrub")); assertFalse(s.contains("maps.google"))
+        // an older backup that still carries them restores only the ordinary settings
+        val raw = """{"v":1,"at":1,"prefs":{"home":{"t":"s","v":"1,2"},"tgNotify":{"t":"b","v":true},"tgParking":{"t":"b","v":true},"tgOutbox":{"t":"s","v":"[\"ทริป · จอด https://maps.google.com/?q=13.7,100.5\"]"}},"trips":{}}"""
+        assertEquals(mapOf<String, Any>("home" to "1,2", "tgNotify" to true), Backup.decode(raw)!!.prefs)
+    }
+
     @Test fun malformedIsNull() {
         assertNull(Backup.decode("nope"))
         assertNull(Backup.decode("""{"v":1,"at":1,"prefs":{"k":{"t":"zz","v":1}},"trips":{}}"""))

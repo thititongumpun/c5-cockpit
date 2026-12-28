@@ -61,12 +61,12 @@ object DeviceOwner {
         }
     }
 
-    /** Grant microG its three location permissions. False when not owner or microG refuses one. */
+    /** Grant each microG that Maps uses its three location permissions. False when not owner or microG refuses one. */
     fun grantMicrog(c: Context): Boolean {
         if (!isOwner(c)) return false
         val t0 = System.currentTimeMillis()
-        val ok = MICROG_PERMS.map { perm ->
-            try { dpm(c).setPermissionGrantState(admin(c), MicrogCheck.PKG, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) } catch (_: Throwable) { false }
+        val ok = MicrogCheck.locationMicrogs(c).flatMap { microg -> MICROG_PERMS.map { microg to it } }.map { (microg, perm) ->
+            try { dpm(c).setPermissionGrantState(admin(c), microg, perm, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED) } catch (_: Throwable) { false }
         }.all { it }
         ProbeLog.post(c, "owner", linkedMapOf("what" to "microg", "ok" to ok, "ms" to System.currentTimeMillis() - t0))
         return ok

@@ -22,6 +22,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Base64
 import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -61,11 +62,23 @@ class MapSpikeService : Service() {
 private var sentLanes: String? = "unset" // #107 lane row JSON sent to the page
 private var sentTag: String? = null // plan 082 route tag (shown / mismatch / none) sent to the page
 private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = nothing sent yet (null = no sign)
+    private val sentGlance = arrayOf<String?>("unset", "unset") // route glance texts sent to the page: limit-next, glance
     private var sentSearchVersion = -1
     private val evListener: () -> Unit = { main.post { pushEv() } }
     // plan 107: the junction picture state sent to the page; Maps ending / rerouting clears it at once, without waiting for a GPS fix
     private val junction = RouteLine.JunctionSender()
-    private val navListener: () -> Unit = { main.post { web?.let { w -> NavState.current.let { if (!it.active || it.rerouting) pushJunction(w, null, -1f) } } } }
+    private val navListener: () -> Unit = {
+        val snap = NavState.current // capture removal even if the same key is reposted before the UI thread runs
+        main.post {
+            if (!snap.active || snap === NavState.current) RouteLine.updateParking(parking, snap)
+            val current = NavState.current
+            if (!current.active || current.rerouting) web?.let { pushJunction(it, null, -1f) }
+        }
+    }
+    // parking near the confirmed destination in the last 2,000 m: one Worker lookup per approach, the page gets coordinates only
+    private var parkJs = "[],null"
+    private var sentParkJs: String? = null
+    private val parking = Parking.Session(::fetchParking) { lots, badgeAt -> parkJs = Parking.js(lots, badgeAt); web?.let(::pushParking) }
     private var logProc: LogWatch? = null
     private var speedWatch: CarInfoBus.Watch? = null
     @Volatile private var canSpeedKmh: Int? = null
@@ -174,6 +187,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 // map.html places the map in the gauge box or full screen
         }
         web = w
+        if (googleShown) w.visibility = View.INVISIBLE // a map restart (nav start) must not cover Google's map
         val winMgr = ctx.getSystemService(WindowManager::class.java)
         winMgr.addView(w, lp)
         wm = winMgr
@@ -309,6 +323,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         full = f
         log("fullscreen=$f src=$src")
         web?.let(::pushFull)
+        if (googleShown) GoogleCluster.onFull(this)
     }
 
     // the page may still be loading (setFull undefined): onFix retries until JS confirms
@@ -344,6 +359,40 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         }
     }
 
+    /**
+     * Worker `GET /parking` (TomTom) off the main thread; the answer comes back on it. When that gives no selectable lot (no Worker, offline,
+     * error, quota, or everything rejected) the owner's offline OSM extract answers instead, read here once; the session drops an answer of
+     * a trip that ended meanwhile. Null = nothing usable. Public build: neither source (the reviewed badge still shows).
+     */
+    private fun fetchParking(t: Parking.Target, done: (List<Parking.Lot>?) -> Unit) {
+        if (Edition.PUBLIC) return done(null)
+        val base = EvStations.evEndpoint(BuildConfig.UPLOAD_URL, "/parking")
+        val token = BuildConfig.UPLOAD_TOKEN
+        Thread {
+            var code = -1
+            val primary = if (base == null || token.isBlank()) null else try {
+                val c = java.net.URL("$base?lat=${"%.5f".format(java.util.Locale.US, t.lat)}&lon=${"%.5f".format(java.util.Locale.US, t.lon)}")
+                    .openConnection() as java.net.HttpURLConnection
+                try {
+                    c.connectTimeout = 10_000; c.readTimeout = 10_000
+                    c.setRequestProperty("Authorization", "Bearer $token")
+                    code = c.responseCode
+                    if (code == 200) Parking.parseLots(c.inputStream.bufferedReader().use { it.readText() }) else null
+                } finally { c.disconnect() }
+            } catch (_: Throwable) { null }
+            val got = Parking.withFallback(t, primary) { try { assets.open(OsmParking.ASSET).use { OsmParking.near(it, t) } } catch (_: Throwable) { null } }
+            main.post { log("parking http=$code lots=${got?.size} osm=${got?.any { it.osmPublic } == true}"); done(got) } // counts only: no place, key or body
+        }.start()
+    }
+
+    // same confirm-or-retry as pushEv; detach() clears sentParkJs so a reloaded page gets the current state again
+    private fun pushParking(w: WebView) {
+        val js = parkJs
+        if (js == sentParkJs) return
+        sentParkJs = js
+        w.evaluateJavascript("window.setParking?(setParking($js),1):0") { r -> if (r != "1" && web === w) sentParkJs = null }
+    }
+
     /** #25: the trimmed route line (or "[]" = none) whenever RouteLine changed it; same confirm-or-retry as pushEv. */
     private fun pushRoute(w: WebView) {
         // 039: destination search card ("กำลังค้นหา…" / found / not found); same confirm-or-retry
@@ -356,6 +405,13 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         if (v == sentRouteVersion) return
         sentRouteVersion = v
         w.evaluateJavascript("window.setRoute?(setRoute(${RouteLine.js}, ${RouteLine.jamsJs}),1):0") { r -> if (r != "1" && web === w) sentRouteVersion = -1 }
+    }
+
+    /** Route glance text into element [id] (null hides it), [ms] > 0 = the page hides it after that long by itself; same confirm-or-retry as pushEv. */
+    private fun pushGlance(w: WebView, i: Int, id: String, t: String?, ms: Int = 0) {
+        if (t == sentGlance[i]) return
+        sentGlance[i] = t
+        w.evaluateJavascript("window.setGlance?(setGlance('$id',${t?.let(ExtrasJson::quote) ?: "null"},$ms),1):0") { r -> if (r != "1" && web === w) sentGlance[i] = "unset" }
     }
 
     /** Plan 107: the verified junction payload while Maps' distance is 0 < est <= 500 m, else null (ordinary map); same confirm-or-retry as pushEv. */
@@ -468,11 +524,15 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             w.evaluateJavascript("window.setCarColor?(setCarColor(${ExtrasJson.quote(CarIcon.COLORS.getValue(carColor))}),1):0") { r -> if (r != "1" && web === w) sentCarColor = null }
         }
         pushFull(w)
-        if (Prefs.evStations(this)) EvStations.onLocation(this, l.latitude, l.longitude)
+        if (EvStations.wanted(this)) EvStations.onLocation(this, l.latitude, l.longitude)
         pushEv()
         val smoothSpd = smoothSpeedMs(canSpeedKmh, canSpeedAt, android.os.SystemClock.elapsedRealtime(), l.hasSpeed(), l.speed)
         RouteLine.onFix(this, l.latitude, l.longitude, (if (smoothSpd.isNaN()) 0f else smoothSpd) * 3.6, lastBearing.toDouble(), NavState.current)
+        RouteLine.updateParking(parking, NavState.current)
+        pushParking(w)
         pushRoute(w)
+        pushGlance(w, 0, "limit-next", RouteLine.limitNext)
+        pushGlance(w, 1, "glance", RouteLine.glance, RouteLine.glanceMs)
         pushJunction(w, snap, est)
         val sp = LowSpeedFilter.smooth(smoothPos, l.latitude, l.longitude, smoothSpd); smoothPos = sp
         val dp = RouteLine.drawPos(sp.first, sp.second) // car drawn on the route line when within 25 m (plan 027)
@@ -503,7 +563,9 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         sentLanes = "unset"
         sentTag = null
         sentLimit = -1
+        sentGlance.fill("unset")
         sentSearchVersion = -1
+        sentParkJs = null
         try { getSystemService(LocationManager::class.java).removeUpdates(gps) } catch (_: Throwable) {}
         val w = web; val m = wm
         logProc?.stop(); logProc = null; speedWatch?.stop(); speedWatch = null; canSpeedKmh = null; canSpeedAt = 0L; smoothPos = null; lastSpeedSrc = null; main.removeCallbacks(applyFull); if (!meterSeen) full = false; sentFull = null
@@ -519,6 +581,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         if (current === this) current = null
         log("gauge map off")
         RouteLine.onMapStop() // fixes stop here: save a pending arrival, drop the destination
+        parking.update(null, null, null) // a late parking answer is dropped
         if (openedBox) {
             openedBox = false
             GaugeBox.close(this)
@@ -616,6 +679,14 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         private var current: MapSpikeService? = null // main thread only
         /** #106: the ระยะมองแผนที่ setting changed: redraw at once with the last fix (main thread). */
         fun rangeChanged() { current?.let { s -> s.lastLoc?.let(s::onFix) } }
+        /** Our map window is opaque and fills display 2, so it hides Google's map started there ([GoogleCluster]). Keeps the box open. Main thread. */
+        fun full() = current?.full == true
+        var googleShown = false
+            private set
+        fun hideForGoogle(hide: Boolean) {
+            googleShown = hide
+            current?.web?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        }
         @Volatile var status: String? = null
     }
 }

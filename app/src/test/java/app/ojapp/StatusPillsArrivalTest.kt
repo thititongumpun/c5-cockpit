@@ -1,20 +1,22 @@
 package app.ojapp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StatusPillsArrivalTest {
-    @Test fun both() = assertEquals("14 กม. · 17:01 · ~62%", StatusPills.arrivalText("14 กม. · 17:01", 62))
-    @Test fun tripOnly() = assertEquals("14 กม. · 17:01", StatusPills.arrivalText("14 กม. · 17:01", null))
-    @Test fun pctOnly() = assertEquals("ถึง ~62%", StatusPills.arrivalText(null, 62))
-    @Test fun none() = assertEquals(null, StatusPills.arrivalText(null, null))
-    @Test fun cannotReach() = assertEquals("14 กม. · 17:01 · ไปไม่ถึง", StatusPills.arrivalText("14 กม. · 17:01", -1))
-    @Test fun colours() {
-        val red = StatusPills.arrivalColor(-1)
-        assertEquals(red, StatusPills.arrivalColor(0)); assertEquals(red, StatusPills.arrivalColor(14))
-        val amber = StatusPills.arrivalColor(15)
-        assertEquals(amber, StatusPills.arrivalColor(29)); assertEquals(false, red == amber)
-        val green = StatusPills.arrivalColor(30)
-        assertEquals(false, green == amber); assertEquals(false, green == red)
+    private val s = NavState.Snap("auto", "200 ม.", sub = "36 นาที · 14 กม. · จะมาถึง 17:01 น.")
+
+    @Test fun distanceOnly() {
+        assertEquals("14 กม.", StatusPills.distanceText(s))
+        assertEquals("950 ม.", StatusPills.distanceText(s.copy(sub = "5 นาที · 950 ม.")))
     }
+
+    @Test fun noKey() = assertNull(StatusPills.distanceText(s.copy(key = null)))
+    @Test fun invalidSub() {
+        assertNull(StatusPills.distanceText(s.copy(sub = "36 นาที")))
+        assertNull(StatusPills.distanceText(s.copy(sub = "abc · xyz")))
+    }
+    @Test fun reroute() = assertNull(StatusPills.distanceText(s.copy(title = TurnText.REROUTING)))
+    @Test fun idle() = assertNull(StatusPills.distanceText(NavState.Snap("auto", "อยู่ในโหมดขับรถของ Google Maps")))
 }

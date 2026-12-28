@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.SystemClock
 
 /** Listen-only study of the nav/cluster broadcast path: never sends a broadcast or binds a vendor service. */
 object CarProbe {
@@ -115,23 +116,80 @@ object CarProbe {
     private val briefRe = Regex("""^[VDIWEF]/([^(]*)\(\s*(\d+)\)""")
     private val startRe = Regex("""(\d+):com\.google\.android\.tts""")
 
-    /** Logs every logcat line of the Google TTS process, Maps' TextToSpeech lines and TTS crashes (Maps spoke no street names in the car, 2026-12-09).
+    internal class SpeechLog {
+        private val pids = HashSet<String>()
+        private var last = ""
+        // Android 11 omits the package on abandon. Correlate in memory only, never log the client id.
+        private val focus = Regex("""(request|abandon)AudioFocus\(\) from uid/pid (\d+/\d+ clientId=\S+)(?: callingPack=(\S+) req=(\d+))?""")
+        private val clients = mutableMapOf<String, String>()
+
+        fun parse(l: String): Map<String, Any>? {
+            val m = briefRe.find(l) ?: return null
+            val tag = m.groupValues[1].trim(); val pid = m.groupValues[2]
+            if (tag == "MediaFocusControl") {
+                val (action, client, pkg, gain) = focus.find(l)?.destructured ?: return null
+                if (action == "abandon") {
+                    val owner = clients.remove(client) ?: return null
+                    return mapOf("what" to "focusAbandon", "pkg" to owner)
+                }
+                if (pkg != BuildConfig.APPLICATION_ID && pkg !in LauncherTap.MAPS_ALL) return null
+                val type = gain.toIntOrNull() ?: return null
+                clients[client] = pkg
+                return mapOf("what" to "focusRequest", "pkg" to pkg, "gain" to type)
+            }
+            startRe.find(l)?.let { pids.add(it.groupValues[1]) }
+            val ttsTag = tag.startsWith("TTS.") || tag.startsWith("TtsMicrog")
+            if (ttsTag) pids.add(pid)
+            if (!(ttsTag || tag == "TextToSpeech" || pid in pids || l.contains("com.google.android.tts")) || l == last) return null
+            last = l
+            return mapOf("what" to "logcat", "l" to l.take(300))
+        }
+    }
+
+    private val MAPS_TAGS = setOf("MorpheGuidanceFocus", "MorpheWheelSpeed", "MorpheTunnelArrow")
+    private val mediaVol = Regex("""control: Media_Vol; values: (\d+)""")
+    private val naviChannel = Regex("""setChannel: channel type is navi, channel state (\d+)""")
+
+    private const val FORECAST_MS = 60_000L
+    private const val FORECAST = "C5 energy forecast: "
+    private const val SENT_TRIP = "C5 sent trip: " // whether a trip sent from the phone became an exact destination; no place in it
+
+    /** The Maps build's no-duck, car-speed, arrival-forecast and sent-trip lines, plus the car's music volume and voice channel, which show whether music was lowered. */
+    internal fun mapsRow(l: String): Map<String, Any>? {
+        val m = briefRe.find(l) ?: return null
+        val tag = m.groupValues[1].trim()
+        if (tag in MAPS_TAGS) return mapOf("what" to tag.removePrefix("Morphe"), "l" to l.substring(m.range.last + 1).removePrefix(":").trim().take(300))
+        if (tag == "MorpheBydBattery") return l.substringAfter(FORECAST, "").trim().takeIf { it.isNotEmpty() }?.let { mapOf("what" to "forecast", "l" to it.take(300)) }
+        if (tag == "MorpheSendToCar") return l.substringAfter(SENT_TRIP, "").trim().takeIf { it.isNotEmpty() }?.let { mapOf("what" to "sentTrip", "l" to it.take(300)) }
+        if (tag.startsWith("dsp_module")) return mediaVol.find(l)?.let { mapOf("what" to "musicVol", "v" to it.groupValues[1].toInt()) }
+        if (tag.startsWith("dsp_hal")) return naviChannel.find(l)?.let { mapOf("what" to "naviChannel", "v" to it.groupValues[1].toInt()) }
+        return null
+    }
+
+    /** Google TTS diagnostics plus C5 / Maps focus requests. A request does not prove a grant or audible playback.
      *  shortcut: reads the whole logcat and keeps 1000 lines per app start; drop once the TTS cause is known. */
     fun watchTts(ctx: Context) {
         if (ttsWatch != null || Edition.PUBLIC) return // log-only watcher
         val app = ctx.applicationContext
-        val pids = HashSet<String>()
-        var kept = 0; var last = ""
+        val speech = SpeechLog()
+        var kept = 0
+        var mapsKept = 0 // own cap: TTS rows must not use it up
+        // Maps' arrival forecast beside the battery now, to compare with the real arrival: one a minute, none from the old lines a start replays.
+        var forecastAt = SystemClock.elapsedRealtime() - FORECAST_MS + 5_000
         ttsWatch = LogWatch(listOf("-v", "brief"), listOf("-v", "brief", "-T", "1"), { ProbeLog.post(app, "tts", mapOf("what" to "watch", "msg" to it)) }) { l ->
+            mapsRow(l)?.let {
+                if (it["what"] == "forecast") {
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - forecastAt >= FORECAST_MS) { forecastAt = now; ProbeLog.post(app, "maps", it + ("soc" to TripRecorder.socNow)) }
+                    return@LogWatch
+                }
+                if (mapsKept++ < 1000) ProbeLog.post(app, "maps", it)
+                return@LogWatch
+            }
             if (kept >= 1000) return@LogWatch
-            val m = briefRe.find(l) ?: return@LogWatch
-            val tag = m.groupValues[1].trim(); val pid = m.groupValues[2]
-            startRe.find(l)?.let { pids.add(it.groupValues[1]) }
-            val ttsTag = tag.startsWith("TTS.") || tag.startsWith("TtsMicrog")
-            if (ttsTag) pids.add(pid)
-            if (!(ttsTag || tag == "TextToSpeech" || pid in pids || l.contains("com.google.android.tts")) || l == last) return@LogWatch
-            last = l; kept++
-            ProbeLog.post(app, "tts", mapOf("what" to "logcat", "l" to l.take(300)))
+            val fields = speech.parse(l) ?: return@LogWatch
+            kept++
+            ProbeLog.post(app, "tts", fields)
             if (kept == 1000) ProbeLog.post(app, "tts", mapOf("what" to "cap"))
         }.also { it.start() }
     }

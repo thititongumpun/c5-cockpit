@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.car.permission.CAR_SPEED" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -47,6 +48,7 @@
         <intent><action android:name="com.liontech.map.local.broad.action.status" /></intent>
     </queries>
     <application android:label="C5 App" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false">
+        <uses-library android:name="android.car" android:required="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -65,6 +67,9 @@
         <activity android:name=".PhoneShareActivity" android:exported="false" android:excludeFromRecents="true"
             android:launchMode="singleTop" android:taskAffinity="app.ojapp.share"
             android:theme="@android:style/Theme.DeviceDefault.Dialog" />
+        <activity android:name=".ClusterCover" android:exported="false" android:excludeFromRecents="true"
+            android:launchMode="singleTask" android:taskAffinity="app.ojapp.cluster"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
         <service android:name=".NotifProbeService" android:exported="true"
             android:label="C5 App notification probe"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

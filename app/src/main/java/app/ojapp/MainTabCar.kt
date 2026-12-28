@@ -30,6 +30,7 @@ internal fun MainActivity.carView() = screen {
             switchRow("เพลงบนหน้าปัด", { Prefs.clusterMusic(context) }) { ClusterMusic.setEnabled(context, !Prefs.clusterMusic(context)) },
             button(false, { "อุณหภูมิ" }, { Telemetry.tempLine() ?: "—" }) {},
             button(false, { "แบต 12V" }, { Telemetry.v12?.let { "$it V" } ?: "—" }) {},
+            owner(OwnerRow.TPMS) { button(false, { "ลมยาง 4 ล้อ" }, { OwnerTpms.summary(context) }) { showTpmsPanel() } },
         )
         addView(View(context), lp(0, -1, 1f, left = 40))
 }

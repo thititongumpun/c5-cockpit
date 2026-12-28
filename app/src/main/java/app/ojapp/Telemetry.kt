@@ -25,8 +25,8 @@ object Telemetry {
     @Volatile var tireMask: Int? = null; private set
     @Volatile var v12: Double? = null; private set
     // HVAC module 327690: outside (19) and cabin (27) temperature, one byte each; scale from one dash comparison (plan 088)
-    private const val HVAC = 327690
-    private const val OUT_T = 19
+    const val HVAC = 327690
+    const val OUT_T = 19
     private const val CABIN_T = 27
     @Volatile var outC: Double? = null; private set
     @Volatile var cabinC: Double? = null; private set
@@ -190,7 +190,7 @@ object Telemetry {
                 // read fresh: TripRecorder.socNow still holds the car-off value right after READY
                 readyTask = Runnable {
                     readyTask = null
-                    CarInfoBus.get(c, 327682, 44) { v, _ -> ChargeLog.onReady(c, v?.let(TripStore::socPct) ?: TripRecorder.socNow) }
+                    CarInfoBus.get(c, 327682, 44) { v, _ -> ChargeLog.onReady(c, v?.let(TripStore::socPct) ?: TripRecorder.socNow)?.let { TripResume.onCharge(c, it) } }
                 }.also { main.postDelayed(it, 5_000L) }
             }
         }

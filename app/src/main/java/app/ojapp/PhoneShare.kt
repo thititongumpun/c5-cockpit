@@ -40,8 +40,7 @@ object PhoneShare {
     } catch (_: Exception) { null }
 
     /** Exact Google place when the Worker found one, else the shared point. Pure, unit-tested. */
-    fun navUri(s: Share): String = s.placeId?.let { VoiceTools.placeNavUri(s.lat, s.lon, it) }
-        ?: "google.navigation:q=${"%.6f".format(Locale.US, s.lat)},${"%.6f".format(Locale.US, s.lon)}&mode=d"
+    fun navUri(s: Share): String = VoiceTools.placeNavUri(s.lat, s.lon, s.placeId)
 
     fun poll(c: Context) {
         if (!busy.compareAndSet(false, true)) return // the previous poll is still waiting on the network

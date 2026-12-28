@@ -21,7 +21,7 @@ class InstallReceiver : BroadcastReceiver() {
         last = pkg to st
         val listener = onStatus
         listener?.invoke(msg)
-        if (microgOk) MicrogCheck.onMicrogInstalled(ctx, showBar = listener == null)
+        if (microgOk) MicrogCheck.onMicrogInstalled(ctx, pkg!!, showBar = listener == null)
     }
     companion object {
         @Volatile var onStatus: ((String) -> Unit)? = null
