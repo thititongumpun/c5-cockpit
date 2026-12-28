@@ -2,9 +2,21 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
 
-## 0.2.29974300: All Google apps use MicroG 8
+## 0.2.29974440: Google's map on the driver's screen
 
 28 Dec 2026 · latest version
+
+### New
+
+- **Google's map on the driver's screen** The route, your car and the arrival time from Google Maps, with C5 App's turn sign on top. Turn it on at แผนที่ (Map) → `แผนที่ Google` (Google map). It starts switched off. You need the latest Google Maps from the C5 Store, opened once on the centre screen with its setup finished; until then the map is plain grey. While it is on, C5 App's speed limit sign, junction picture, charger pins and parking pin do not show. If it cannot open, the driver's screen keeps C5 App's own map. Tested in one car only
+
+### Improved
+
+- **Shorter แผนที่ (Map) tab** It shows only the buttons that change the map in use, and `ปุ่มแผนที่เปิด` (Map button opens) only when two Google Maps apps are installed
+
+## 0.2.29974300: All Google apps use MicroG 8
+
+28 Dec 2026
 
 ### Improved
 

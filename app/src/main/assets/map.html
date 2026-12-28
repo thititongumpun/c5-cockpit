@@ -136,6 +136,15 @@
   #jv-bar{position:absolute;box-sizing:border-box;padding:6px 16px 4px;border-radius:18px;background:rgb(23,45,57);color:#fff;font:700 24px/1.15 system-ui,"Noto Sans Thai",sans-serif;overflow:hidden;white-space:nowrap}
   .light #jv-bar{background:#fff;color:#101c24}
   #jv-bar b{font-size:34px;margin-right:12px}
+  /* Google's cluster map lies under this page (GoogleCluster): see-through, only the turn sign and the full-screen next step stay */
+  .signs,.signs body{background:transparent}
+  .signs #v>*:not(#turn):not(#fguide){visibility:hidden!important}
+  .signs #v::before{content:"";position:absolute;left:0;top:0;width:100%;height:42px;background:#0b0f17} /* Android's caption bar (42 dp) on Google's floating window */
+  .signs .full #v::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:64px;background:#0b0f17} /* GoogleCluster.FULL_H: Google's map ends above the car's own icons */
+  .signs body:not(.full) #v::before{height:120px} /* the box: GoogleCluster.BOX_TOP + the caption bar */
+  .signs body:not(.full) #v::after{content:"";position:absolute;left:0;top:445px;width:100%;bottom:0;background:#0b0f17} /* GoogleCluster.BOX_BOTTOM: under the car's own hint */
+  .signs body:not(.full) #turn{transform:translate(-50%,-50%) scale(.8)}
+  .signs #turn.near #lanes{top:100%;bottom:auto;margin:8px 0 0;transform-origin:50% 0} /* the sign stays above the car here */
   #jv-bar i{display:block;font:400 19px/1.2 system-ui,"Noto Sans Thai",sans-serif;opacity:.85;overflow:hidden;text-overflow:ellipsis}
 </style></head><body>
 <svg width="0" height="0" style="position:absolute"><filter id="night" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><!-- region = the tile: the default 10% margin got alpha 1 from "s" and drew a black frame round every tile (grid) -->
@@ -214,6 +223,15 @@ function fit() {
 }
 // called from MapSpikeService when the cluster enters (true) or leaves (false) full screen
 function setFull(f) { document.body.classList.toggle('full', f); fit(); }
+// called from MapSpikeService: Google's map is under the page (true) or ours is the map (false); without its layer the hidden map loads no tiles
+var signs = false;
+function setSigns(on) {
+  if (on === signs) return;
+  signs = on;
+  document.documentElement.classList.toggle('signs', on);
+  if (on) { if (jv) setJunction(null); map.removeLayer(tiles); } else { tiles.addTo(map); fit(); }
+  if (cur) draw(cur);
+}
 var turn = document.getElementById('turn'), turnImg = document.getElementById('turn-img'), hasArrow = false;
 var cur = null, from = null, to = null, t0 = 0, dt = 1000, raf = 0, lastStep = 0;
 
@@ -237,7 +255,7 @@ function covered(x, y) {
 }
 var blankAt = 0;
 setInterval(function () {
-  if (!cur || jv) return; // in the junction picture the car icon is hidden until it is inside the frame: its place says nothing about tiles
+  if (!cur || jv || signs) return; // in the junction picture the car icon is hidden until it is inside the frame: its place says nothing about tiles
   var c = document.getElementById('car').getBoundingClientRect(), x = c.left + c.width / 2, y = c.top + c.height / 2;
   var ok = covered(x, y) && covered(x, y - 200), now = performance.now();
   if (!ok && !blankAt) { blankAt = now; olog('blank start z=' + map.getZoom()); }
@@ -464,7 +482,8 @@ function rotParking(brg) {
 // parking:end
 
 function draw(s) { if (jv) jvDraw(s); else drawView(s); }
-function drawView(s) {
+function drawView(s) { if (!signs) drawMap(s); drawTurn(s); }
+function drawMap(s) {
   if (s.z !== map.getZoom()) {
     // setView with a new zoom (zoomAnimation is off) fires viewprereset -> GridLayer._invalidateAll: every tile is removed
     // and the dark background shows until the new level downloads (I12). _moveStart/_move/_moveEnd is _resetView without
@@ -482,6 +501,8 @@ function drawView(s) {
     for (var i = 0; i < evRots.length; i++) evRots[i].style.transform = rot;
     updateEvBadge(s);
   }
+}
+function drawTurn(s) {
   hasTurn = s.est >= 0 && hasArrow; fgUpdate();
   if (s.est < 0) { band.style.display = 'none'; turn.style.display = 'none'; evBadge.style.visibility = ''; return; }
   var mpp = 156543.03392 * Math.cos(s.lat * Math.PI / 180) / Math.pow(2, s.z);
@@ -489,7 +510,8 @@ function drawView(s) {
   var full = document.body.classList.contains('full'), hh = full ? 48.75 : 39, far = cy() - (full ? 240 : 165),
       ty = Math.max(far, Math.min(y - 14 - hh, cy() - 40 - hh)), near = ty > far; // far: parked ahead of the car; near: rides just beyond the turn line
   band.style.display = near ? 'block' : 'none';
-  turn.style.top = ty.toFixed(1) + 'px'; turn.classList.toggle('near', near);
+  turn.style.top = (signs ? 174 : ty).toFixed(1) + 'px'; // Google keeps the car mid-map and its scale is unknown: as high as the round window (top at y 120) has room for its width
+  turn.classList.toggle('near', near);
   document.getElementById('turn-dist').textContent = s.est >= 1000 ? (s.est / 1000).toFixed(1) + ' กม.' : Math.max(10, Math.round(s.est / 10) * 10) + ' ม.';
   turn.style.display = hasArrow ? 'flex' : 'none';
   evBadge.style.visibility = near ? 'hidden' : ''; // it would cover a left-turn junction

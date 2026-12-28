@@ -32,6 +32,9 @@ object Prefs {
     /** #36: keep the gauge map running without navigation (needs gaugeMap on); default off */
     fun gaugeMapAlways(c: Context) = p(c).getBoolean("gaugeMapAlways", false)
     fun setGaugeMapAlways(c: Context, on: Boolean) = p(c).edit().putBoolean("gaugeMapAlways", on).apply()
+    /** Google's own cluster map under our turn sign instead of the map we draw ([GoogleCluster]) */
+    fun googleMap(c: Context) = p(c).getBoolean("googleMap", !Edition.PUBLIC) // public: off until the driver turns it on, only one car has tested it
+    fun setGoogleMap(c: Context, on: Boolean) = p(c).edit().putBoolean("googleMap", on).apply()
     fun gaugeMapFullOnStart(c: Context) = p(c).getBoolean("gaugeMapFullOnStart", false)
     fun setGaugeMapFullOnStart(c: Context, on: Boolean) {
         p(c).edit().putBoolean("gaugeMapFullOnStart", on).apply {

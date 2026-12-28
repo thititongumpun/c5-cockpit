@@ -22,7 +22,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Base64
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -67,12 +66,14 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
     private val evListener: () -> Unit = { main.post { pushEv() } }
     // plan 107: the junction picture state sent to the page; Maps ending / rerouting clears it at once, without waiting for a GPS fix
     private val junction = RouteLine.JunctionSender()
+    private var navOn = false
     private val navListener: () -> Unit = {
         val snap = NavState.current // capture removal even if the same key is reposted before the UI thread runs
         main.post {
             if (!snap.active || snap === NavState.current) RouteLine.updateParking(parking, snap)
             val current = NavState.current
             if (!current.active || current.rerouting) web?.let { pushJunction(it, null, -1f) }
+            if (current.active != navOn) { navOn = current.active; if (navOn) retryGoogle() }
         }
     }
     // parking near the confirmed destination in the last 2,000 m: one Worker lookup per approach, the page gets coordinates only
@@ -135,7 +136,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         val ctx: Context = createDisplayContext(display).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true) // plan 107: emulator checks drive the real page over devtools (debug builds only)
         val w = WebView(ctx).apply {
-            setBackgroundColor(Color.rgb(11, 15, 23))
+            setBackgroundColor(PAGE_BG)
             settings.javaScriptEnabled = true
             // OSM tile servers block anonymous WebViews: identify the app and serve the page from an https origin so tiles get a Referer
             settings.userAgentString = "OJApp/${BuildConfig.VERSION_NAME} (personal car cluster test)"
@@ -151,6 +152,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                     val mime = when { path.endsWith(".html") -> "text/html"; path.endsWith(".css") -> "text/css"; else -> "application/javascript" }
                     return try { WebResourceResponse(mime, "utf-8", assets.open(path)) } catch (_: java.io.IOException) { null }
                 }
+                override fun onPageFinished(v: WebView, url: String) { if (v === web) pushSigns(v) }
                 // without this override a dead renderer kills the whole app (map and turn card vanish)
                 override fun onRenderProcessGone(v: WebView, d: android.webkit.RenderProcessGoneDetail): Boolean {
                     log("renderer gone crashed=${d.didCrash()}")
@@ -183,11 +185,10 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         display.getRealSize(fullSize)
         val lp = WindowManager.LayoutParams(fullSize.x, fullSize.y, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.OPAQUE).apply {
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 // map.html places the map in the gauge box or full screen
         }
         web = w
-        if (googleShown) w.visibility = View.INVISIBLE // a map restart (nav start) must not cover Google's map
         val winMgr = ctx.getSystemService(WindowManager::class.java)
         winMgr.addView(w, lp)
         wm = winMgr
@@ -207,7 +208,8 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         watchMeter()
         watchFullScreen()
         startSpeedWatch()
-        status = "gauge map on (${Prefs.GAUGE_W}x${Prefs.GAUGE_H} at ${Prefs.GAUGE_X},${Prefs.GAUGE_Y})"
+        retryGoogle()
+        status = "gauge map on"
         log("$status webview=${WebView.getCurrentWebViewPackage()?.versionName} free=${android.os.StatFs(filesDir.path).availableBytes shr 20}MB tiles=${if (offlineTiles) "offline" else "osm"}")
     }
 
@@ -271,6 +273,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                 when (i.action) {
                     Intent.ACTION_SCREEN_ON -> {
                         startupMap.start(Prefs.gaugeMapFullOnStart(c))
+                        retryGoogle()
                         return
                     }
                     Intent.ACTION_SCREEN_OFF -> {
@@ -332,6 +335,18 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         val f = full; sentFull = f
         w.evaluateJavascript("window.setFull?(setFull($f),1):0") { r -> if (r != "1" && web === w) sentFull = null }
     }
+
+    /** Google's map is on the driver display: the page above it is see-through and keeps only the turn sign. The page confirms first, so there is never a hole in our own map. */
+    private fun pushSigns(w: WebView) {
+        val on = googleShown
+        if (!on) w.setBackgroundColor(PAGE_BG)
+        w.evaluateJavascript("window.setSigns?(setSigns($on),1):0") { r ->
+            if (r == "1" && web === w && on && googleShown) w.setBackgroundColor(Color.TRANSPARENT)
+        }
+    }
+
+    /** Map start, guidance start, screen on: [GoogleCluster] may have given up before (Maps still starting, an update). */
+    private fun retryGoogle() { if (GoogleCluster.wanted(this)) GoogleCluster.start(this) }
 
     private fun pushEv() {
         val w = web ?: return
@@ -416,7 +431,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
 
     /** Plan 107: the verified junction payload while Maps' distance is 0 < est <= 500 m, else null (ordinary map); same confirm-or-retry as pushEv. */
     private fun pushJunction(w: WebView, snap: NavState.Snap?, est: Float) {
-        val js = RouteLine.junctionJs?.takeIf { Prefs.junctionBg(this) != "off" && snap != null && snap.active && !snap.rerouting && RouteLine.junctionVisible(est, junction.shows(RouteLine.junctionKey)) }
+        val js = RouteLine.junctionJs?.takeIf { !googleShown && Prefs.junctionBg(this) != "off" && snap != null && snap.active && !snap.rerouting && RouteLine.junctionVisible(est, junction.shows(RouteLine.junctionKey)) }
         if (!junction.due(js)) return
         junction.sent(js, RouteLine.junctionKey)
         w.evaluateJavascript("window.setJunction?(setJunction(${js ?: "null"}),1):0") { r -> if (r != "1" && web === w) junction.reset() }
@@ -580,6 +595,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
     override fun onDestroy() {
         if (current === this) current = null
         log("gauge map off")
+        GoogleCluster.stop(this)
         RouteLine.onMapStop() // fixes stop here: save a pending arrival, drop the destination
         parking.update(null, null, null) // a late parking answer is dropped
         if (openedBox) {
@@ -679,14 +695,18 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         private var current: MapSpikeService? = null // main thread only
         /** #106: the ระยะมองแผนที่ setting changed: redraw at once with the last fix (main thread). */
         fun rangeChanged() { current?.let { s -> s.lastLoc?.let(s::onFix) } }
-        /** Our map window is opaque and fills display 2, so it hides Google's map started there ([GoogleCluster]). Keeps the box open. Main thread. */
+        private val PAGE_BG = Color.rgb(11, 15, 23)
         fun full() = current?.full == true
+        /** Our page covers display 2: true = it shows only the turn sign over Google's map ([GoogleCluster]), false = our own map. Main thread. */
         var googleShown = false
             private set
-        fun hideForGoogle(hide: Boolean) {
-            googleShown = hide
-            current?.web?.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        fun showGoogle(show: Boolean) {
+            if (googleShown == show) return
+            googleShown = show
+            current?.let { s -> s.web?.let(s::pushSigns) }
         }
+        /** The แผนที่ Google switch changed (main thread). */
+        fun googleChanged() { current?.let { if (GoogleCluster.wanted(it)) it.retryGoogle() else GoogleCluster.stop(it) } }
         @Volatile var status: String? = null
     }
 }

@@ -20,12 +20,13 @@ The app has 6 tabs on the right of the screen: หน้าหลัก (Home) �
 - **How to use:** Turn on the switch, then allow location when the app asks. Press and hold the O button on the steering wheel to switch between frame / full screen
 - **More settings (แผนที่ (Map) tab):**
   - `เต็มจอเมื่อขึ้นรถ` (Full screen when you get in the car): the map fills the driver's screen by itself every time you start the car (it also turns on แผนที่หน้าปัดตลอด for you)
+  - `แผนที่ Google` (Google map): shows Google Maps' own map on the driver's screen instead of C5 App's, with the route and the arrival time (off at first). The switch appears once Google Maps from the C5 Store is installed. While it is on, the offline map, map update, car icon and view distance buttons are hidden, and the driver's screen has no speed limit sign, junction picture, charger pins or parking pin from C5 App. Open Google Maps on the centre screen and finish its first setup first: until then the map is a plain grey area
   - `แผนที่ออฟไลน์` (Offline map): a map of Thailand stored in the unit (about 240 MB). It works without internet. It downloads by itself when you open the app while on Wi-Fi (it does not download over a phone hotspot). Switch off = back to the online OpenStreetMap
   - `อัปเดตแผนที่` (Update map): checks for a newer offline map at once
   - `ไอคอนรถบนแผนที่` (Car icon on the map): choose the car picture and colour
   - `ระยะมองแผนที่` (Map view distance): press to switch ใกล้ (Near) / ปกติ (Normal) / กว้าง (Wide)
   - `Home = ตรงนี้` (Home = here): remembers the current position as home (used with the swipe gesture `นำทางกลับบ้าน` (Navigate home))
-- **Limits:** There is no navigation route on this map (see the way from the turn card). The OpenStreetMap map needs internet
+- **Limits:** C5 App's own map has no navigation route (see the way from the turn card, or turn on `แผนที่ Google`). The OpenStreetMap map needs internet
 
 ![The แผนที่ tab: เต็มจอเมื่อขึ้นรถ, แผนที่ออฟไลน์, อัปเดตแผนที่, Home = ตรงนี้, ไอคอนรถบนแผนที่ and ระยะมองแผนที่](media/feat-map-settings.jpg)
 

@@ -4,7 +4,7 @@ package app.ojapp
 enum class OwnerRow(val label: String?) {
     MARK("Mark"), UPLOAD("Upload"), CAPTURE(null), AUTO_UPLOAD("Auto upload"), BACKUP("Backup"),
     VOICE("ผู้ช่วยเสียง"), VOICE_KEY("ปุ่มเสียงพวงมาลัย → Gemini"),
-    LOW_BATT_VOICE("เตือนแบตไม่พอ (ผู้ช่วยพูดเอง)"), JUNCTION_BG("ภาพทางแยก"), AUTOLAUNCH_TEST("ทดลอง"), TELEGRAM("ส่งสรุปทริปเข้า Telegram"), PARKING_OSM("ที่จอดรถ OpenStreetMap"), PARKING_PICK(null), PARKING_TG("ส่งที่จอดไป Telegram"), TPMS("ลมยาง 4 ล้อ"), GOOGLE_CLUSTER("แผนที่ Google ไปจอคนขับ"),
+    LOW_BATT_VOICE("เตือนแบตไม่พอ (ผู้ช่วยพูดเอง)"), JUNCTION_BG("ภาพทางแยก"), AUTOLAUNCH_TEST("ทดลอง"), TELEGRAM("ส่งสรุปทริปเข้า Telegram"), PARKING_OSM("ที่จอดรถ OpenStreetMap"), PARKING_PICK(null), PARKING_TG("ส่งที่จอดไป Telegram"), TPMS("ลมยาง 4 ล้อ"),
 }
 
 /** True in the open-source build (-Ppublic): no owner Worker, token or owner-only features. */

@@ -24,4 +24,15 @@ Display #0 (activities from top to bottom):
         assertEquals(null, GoogleCluster.taskOn("Permission Denial: can't dump ActivityManager", 2))
         assertEquals(null, GoogleCluster.taskOn(dump.replace("Display #2", "Display #21"), 2))
     }
+
+    @Test fun ourMapStaysUnlessGooglesIsReallyThere() {
+        fun next(readable: Boolean = true, top: Boolean = false, shown: Boolean = false, starts: Int = 0) = GoogleCluster.next(readable, top, shown, starts)
+        assertEquals(GoogleCluster.Step.OPEN, next())
+        assertEquals(GoogleCluster.Step.SHOW, next(top = true, starts = 1))
+        assertEquals(GoogleCluster.Step.KEEP, next(top = true, shown = true))
+        assertEquals("crashed or covered: open it again", GoogleCluster.Step.OPEN, next(shown = true))
+        assertEquals("not without end", GoogleCluster.Step.GIVE_UP, next(starts = 3))
+        assertEquals(GoogleCluster.Step.GIVE_UP, next(readable = false))
+        assertEquals("one failed read", GoogleCluster.Step.KEEP, next(readable = false, shown = true))
+    }
 }

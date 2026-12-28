@@ -74,7 +74,7 @@ object MicrogCheck {
         return (GOOGLE_APPS + (TTS to "Google TTS")).filter { dependsOn(installedNeed(ctx, it.first), microg, installed) }.map { it.second }.distinct()
     }
 
-    private fun isInstalled(ctx: Context, pkg: String) = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Throwable) { false }
+    internal fun isInstalled(ctx: Context, pkg: String) = try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Throwable) { false }
 
     /** The microG packages that give the installed Maps apps their location; [PKG] when no Maps names one. */
     fun locationMicrogs(ctx: Context): List<String> = MAPS.flatMap { installedNeed(ctx, it) }.distinct().ifEmpty { listOf(PKG) }

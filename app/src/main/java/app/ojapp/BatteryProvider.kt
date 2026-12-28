@@ -44,7 +44,7 @@ class BatteryProvider : ContentProvider() {
             Triple("pea", "PEA", 0x7b2d8e), Triple("volta", "PEA", 0x7b2d8e), Triple("mea", "MEA", 0xe65100),
             Triple("ea", "EA", 0x00963f), Triple("elex", "EleX", 0xb8860b), Triple("ptt", "PTT", 0x1e4fa3),
             Triple("ev station", "PTT", 0x1e4fa3), Triple("evolt", "EVolt", 0x00897b), Triple("shell", "Shell", 0xc62828),
-            Triple("sharge", "Sharge", 0x0097a7), Triple("rever", "Rever", 0x37474f), Triple("mg", "MG", 0x8e0000),
+            Triple("sharge", "Sharge", 0x00707d), Triple("rever", "Rever", 0x37474f), Triple("mg", "MG", 0x8e0000),
             Triple("igreen", "iGreen", 0x558b2f), Triple("i green", "iGreen", 0x558b2f), Triple("charge24", "C24", 0x5d4037),
             Triple("tesla", "Tesla", 0xb71c1c), Triple("gwm", "GWM", 0x424242), Triple("altervim", "Alter", 0x3949ab),
             Triple("ginka", "Ginka", 0xad1457), Triple("galvanic", "Galv", 0x00695c), Triple("onecharge", "One", 0x4527a0),
