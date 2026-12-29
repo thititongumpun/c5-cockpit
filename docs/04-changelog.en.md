@@ -2,9 +2,20 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
 
-## 0.2.29975900: Music card on the Google Maps map
+## 0.2.29976000: The music card stays with the app you heard last
 
 29 Dec 2026 · latest version
+
+### Improved
+
+- **The music card stays with the app you heard last** With two music apps paused, the card shows the one you heard last and no longer jumps to the other app's old song
+- **Play with no song is more dependable** It starts a music app that was closed. If no sound comes within 8 seconds, that app opens so you can press play there
+- **The card reads Tap to play when nothing plays** No longer the app name on two lines
+- **The music card uses less of the head unit** The song details are read once per update
+
+## 0.2.29975900: Music card on the Google Maps map
+
+29 Dec 2026
 
 ### New
 

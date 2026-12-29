@@ -13,6 +13,8 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.service.media.MediaBrowserService
 import android.view.KeyEvent
 import java.util.UUID
@@ -39,6 +41,8 @@ object MapsMusic {
         val titled: Boolean,
         val actions: Long,
         val controller: MediaController? = null,
+        /** Read once with the session: each read copies the cover across processes. */
+        val metadata: MediaMetadata? = null,
         val send: (Cmd) -> Unit,
     ) {
         fun supports(cmd: Cmd) = actions and cmd.bits != 0L
@@ -51,10 +55,13 @@ object MapsMusic {
         else -> pkg in OwnDock.MUSIC || audioCategory || hasMediaBrowser
     }
 
-    /** Playing first, then loading, then paused with a song loaded; the system's order inside each. Stopped never. */
-    fun pick(players: List<Player>): Player? {
+    /**
+     * Playing first, then loading, then paused with a song loaded; the system's order inside each. Stopped never.
+     * Of several paused apps the one shown last ([last]) keeps the card: another app's old paused song does not take it.
+     */
+    fun pick(players: List<Player>, last: String? = null): Player? {
         val ours = players.filter { !ClusterMusic.isStoppedState(it.state) }
-        return ours.firstOrNull { it.state == PlaybackState.STATE_PLAYING } ?: ours.firstOrNull { ClusterMusic.isPlayingState(it.state) } ?: ours.firstOrNull { it.titled }
+        return ours.firstOrNull { it.state == PlaybackState.STATE_PLAYING } ?: ours.firstOrNull { ClusterMusic.isPlayingState(it.state) } ?: ours.firstOrNull { it.titled && it.pkg == last } ?: ours.firstOrNull { it.titled }
     }
 
     /** The shown session under a random id, in memory only: an id from another session or before a restart does nothing. */
@@ -68,8 +75,8 @@ object MapsMusic {
         }
 
         /** Chooses again from [players] now ([otherwise] without one), and sends only when that is still the session behind [shown]. */
-        @Synchronized fun control(shown: String?, action: String?, players: List<Player>, otherwise: Player? = null): Boolean {
-            val now = pick(players) ?: otherwise
+        @Synchronized fun control(shown: String?, action: String?, players: List<Player>, otherwise: Player? = null, last: String? = null): Boolean {
+            val now = pick(players, last) ?: otherwise
             val current = show(now) // another player or none ends the session shown before
             val cmd = Cmd.values().firstOrNull { it.id == action }
             if (now == null || cmd == null || shown != current || !now.supports(cmd)) return false
@@ -114,12 +121,20 @@ object MapsMusic {
         Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { d.setBounds(0, 0, 96, 96); d.draw(android.graphics.Canvas(it)) }
     } catch (_: Throwable) { null }
 
-    /** Starts [pkg] without a session: its media button, else its window. */
+    /** After the media button: [pkg] neither plays nor loads, so the key went nowhere. */
+    fun silent(players: List<Player>, pkg: String) = players.none { it.pkg == pkg && ClusterMusic.isPlayingState(it.state) }
+
+    private const val START_WAIT_MS = 8000L // a cold start on the head unit takes several seconds
+
+    /** Starts [pkg] without a session: its media button, and its window when that is missing or brought no sound. */
     fun start(c: Context, pkg: String) {
-        // shortcut: an app may ignore the key, and opening it does not play; connect to its MediaBrowserService if the car shows that
-        val button = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-        val to = c.packageManager.queryBroadcastReceivers(button, 0).firstOrNull()?.activityInfo
+        // shortcut: opening the window does not play; connect to its MediaBrowserService if the car shows that
+        val button = Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pkg)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_INCLUDE_STOPPED_PACKAGES) // a force-stopped app hears it too
+        val to = c.packageManager.queryBroadcastReceivers(button, 0).firstOrNull { it.activityInfo.exported }?.activityInfo
         if (to == null) { Freeform.full(c, pkg); return }
+        val app = c.applicationContext
+        Handler(Looper.getMainLooper()).postDelayed({ if (silent(players(app), pkg)) Freeform.full(app, pkg) }, START_WAIT_MS)
         button.component = ComponentName(to.packageName, to.name)
         for (press in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP))
             c.sendOrderedBroadcast(Intent(button).putExtra(Intent.EXTRA_KEY_EVENT, KeyEvent(press, KeyEvent.KEYCODE_MEDIA_PLAY)), null)
@@ -127,7 +142,8 @@ object MapsMusic {
 
     private fun player(m: MediaController): Player {
         val state = m.playbackState
-        return Player(m.packageName, m.sessionToken, state?.state, ClusterMusic.extractTitle(m.metadata).isNotEmpty(), state?.actions ?: 0, m) {
+        val md = m.metadata
+        return Player(m.packageName, m.sessionToken, state?.state, ClusterMusic.extractTitle(md).isNotEmpty(), state?.actions ?: 0, m, md) {
             val to = m.transportControls
             when (it) { Cmd.PLAY -> to.play(); Cmd.PAUSE -> to.pause(); Cmd.PREVIOUS -> to.skipToPrevious(); Cmd.NEXT -> to.skipToNext() }
         }

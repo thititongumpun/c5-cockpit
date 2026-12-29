@@ -29,6 +29,29 @@ class MapsMusicTest {
         assertSame(playing, MapsMusic.pick(listOf(playing, other)))
     }
 
+    @Test fun twoPausedAppsTheOneHeardLastKeepsTheCard() {
+        val a = player(spotify, PlaybackState.STATE_PAUSED)
+        val b = player(ytm, PlaybackState.STATE_PAUSED)
+        assertSame(b, MapsMusic.pick(listOf(a, b), last = ytm))
+        assertSame(a, MapsMusic.pick(listOf(a, b), last = spotify))
+        assertSame(a, MapsMusic.pick(listOf(a, b), last = "gone.app")) // the system's order as before
+        assertSame(a, MapsMusic.pick(listOf(a, player(ytm, PlaybackState.STATE_PAUSED, titled = false)), last = ytm))
+        val playing = player(spotify, PlaybackState.STATE_PLAYING)
+        assertSame(playing, MapsMusic.pick(listOf(playing, b), last = ytm)) // sound still wins
+        // the buttons go to the same one
+        val board = MapsMusic.Board()
+        val id = board.show(MapsMusic.pick(listOf(a, b), last = ytm))!!
+        assertTrue(board.control(id, "play", listOf(a, b), last = ytm))
+        assertEquals("$ytm play", sent.last())
+    }
+
+    @Test fun aStartedAppThatStaysSilentGetsItsWindow() {
+        assertTrue(MapsMusic.silent(emptyList(), ytm))
+        assertTrue(MapsMusic.silent(listOf(player(ytm, PlaybackState.STATE_PAUSED), player(spotify, PlaybackState.STATE_PLAYING)), ytm))
+        assertFalse(MapsMusic.silent(listOf(player(ytm, PlaybackState.STATE_PLAYING)), ytm))
+        assertFalse(MapsMusic.silent(listOf(player(ytm, PlaybackState.STATE_BUFFERING)), ytm))
+    }
+
     @Test fun soundBeatsLoading() {
         val playing = player(ytm, PlaybackState.STATE_PLAYING)
         val paused = player(ytm, PlaybackState.STATE_PAUSED)

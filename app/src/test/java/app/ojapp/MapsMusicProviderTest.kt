@@ -115,7 +115,7 @@ class MapsMusicProviderTest {
     private val started = mutableListOf<String>()
     private val car = MapsMusicProvider.Desk({ playing }, { mapOf("title" to "Song", "artKey" to "k1") }, { _, _ -> "cover" },
         label = { if (installed && it == cloud) "SoundCloud" else null }, last = { last },
-        remember = { last = it; writes += it }, start = { started += it }, icon = { "icon of $it" })
+        remember = { last = it; writes += it }, start = { started += it }, icon = { "icon of $it" }, hint = { "Tap to play" })
 
     private fun cloudPlayer() = MapsMusic.Player(cloud, "c", PlaybackState.STATE_PLAYING, true, PlaybackState.ACTION_SKIP_TO_NEXT) { sent += it.id }
 
@@ -144,12 +144,20 @@ class MapsMusicProviderTest {
         assertEquals(listOf(cloud), writes)
     }
 
+    @Test fun anotherAppsPausedSongDoesNotBecomeTheLastApp() {
+        last = cloud
+        playing = listOf(MapsMusic.Player("com.spotify.music", "s", PlaybackState.STATE_PAUSED, true, PlaybackState.ACTION_PLAY) { sent += it.id })
+        assertEquals("Spotify", car.answer(true, "snapshot", null, null)["source"])
+        assertEquals(emptyList<String>(), writes)
+        assertEquals(cloud, last)
+    }
+
     @Test fun nothingPlayingOffersTheLastAppAndPlayStartsIt() {
         playing = emptyList()
         last = cloud
         val row = car.answer(true, "snapshot", null, null)
         val id = row["sessionId"] as String?
-        assertEquals(mapOf("sessionId" to id, "source" to "SoundCloud", "title" to "SoundCloud", "artist" to "", "playing" to false,
+        assertEquals(mapOf("sessionId" to id, "source" to "SoundCloud", "title" to "Tap to play", "artist" to "", "playing" to false,
             "positionMs" to -1L, "durationMs" to 0L, "actions" to listOf("play"), "artKey" to ""), row)
         assertNotNull(id)
         assertEquals(id, car.answer(true, "snapshot", null, null)["sessionId"])

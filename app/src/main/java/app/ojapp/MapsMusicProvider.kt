@@ -17,7 +17,7 @@ import androidx.core.os.bundleOf
  * package signed with the store's certificate; anyone else gets an empty Bundle and reaches no player.
  * - `snapshot`: the song of [MapsMusic.pick], empty without one: sessionId, source, title, artist, playing, positionMs
  *   (-1 unknown), durationMs (0 unknown), actions (of play, pause, previous, next), artKey ("" without a cover).
- *   With no song, the music app shown last offers play alone, under its name; control then starts it.
+ *   With no song, the music app heard last offers play alone, under its name; control then starts it.
  * - `art`, arg = artKey, extras sessionId: `art`, a Bitmap of at most 192x192, while both are still current.
  * - `icon`, extras sessionId: `icon`, the shown app's own icon as a Bitmap of 96x96.
  * - `control`, arg = the action, extras sessionId: `accepted`; false when another session took over since that snapshot.
@@ -40,6 +40,7 @@ class MapsMusicProvider : ContentProvider() {
         private val remember: (String) -> Unit = {},
         private val start: (String) -> Unit = {},
         private val icon: (String) -> Any? = { null },
+        private val hint: () -> String = { "" },
     ) {
         private val board = MapsMusic.Board()
 
@@ -59,14 +60,15 @@ class MapsMusicProvider : ContentProvider() {
             if (!trusted) return emptyMap()
             return when (method) {
                 "snapshot" -> {
-                    val real = MapsMusic.pick(players())
+                    val real = MapsMusic.pick(players(), last())
                     val now = real ?: resume()
                     val id = board.show(now)
-                    if (real != null && real.pkg != last()) remember(real.pkg)
+                    // only what is heard: an old paused song of another app must not become the app to start
+                    if (real != null && real.state == PlaybackState.STATE_PLAYING && real.pkg != last()) remember(real.pkg)
                     if (now == null) return emptyMap()
                     val source = name(now.pkg)
                     val shown = if (real != null) song(real) else
-                        mapOf("title" to source, "artist" to "", "positionMs" to -1L, "durationMs" to 0L, "artKey" to "")
+                        mapOf("title" to hint().ifEmpty { source }, "artist" to "", "positionMs" to -1L, "durationMs" to 0L, "artKey" to "")
                     shown + mapOf(
                         "sessionId" to id,
                         "source" to source,
@@ -75,19 +77,19 @@ class MapsMusicProvider : ContentProvider() {
                     )
                 }
                 "art" -> {
-                    val real = MapsMusic.pick(players())
+                    val real = MapsMusic.pick(players(), last())
                     val id = board.show(real ?: resume()) // also without a player: that ends the session shown before
                     val cover = if (real == null || arg == null || id != sessionId) null else art(real, arg)
                     if (cover == null) emptyMap() else mapOf("art" to cover)
                 }
                 "icon" -> {
-                    val now = MapsMusic.pick(players()) ?: resume()
+                    val now = MapsMusic.pick(players(), last()) ?: resume()
                     val picture = if (now == null || board.show(now) != sessionId) null else icon(now.pkg)
                     if (picture == null) emptyMap() else mapOf("icon" to picture)
                 }
                 "control" -> {
                     val now = players()
-                    mapOf("accepted" to board.control(sessionId, arg, now, if (MapsMusic.pick(now) == null) resume() else null))
+                    mapOf("accepted" to board.control(sessionId, arg, now, if (MapsMusic.pick(now) == null) resume() else null, last()))
                 }
                 else -> emptyMap()
             }
@@ -95,7 +97,7 @@ class MapsMusicProvider : ContentProvider() {
     }
 
     private val desk = Desk({ context?.let(MapsMusic::players).orEmpty() }, ::song, { player, key ->
-        val md = player.controller?.metadata
+        val md = player.metadata
         context?.let { c -> md?.takeIf { MapsMusic.artKey(it) == key }?.let { MapsMusic.art(c, it) } }
     },
         label = { pkg -> context?.let { MapsMusic.label(it, pkg) } },
@@ -103,10 +105,11 @@ class MapsMusicProvider : ContentProvider() {
         remember = { pkg -> context?.let { Prefs.setMapsMusicLast(it, pkg) } },
         start = { pkg -> context?.let { MapsMusic.start(it, pkg) } },
         icon = { pkg -> context?.let { MapsMusic.icon(it, pkg) } },
+        hint = { if (java.util.Locale.getDefault().language == "th") "แตะเพื่อเล่น" else "Tap to play" },
     )
 
     private fun song(player: MapsMusic.Player): Map<String, Any?> {
-        val md = player.controller?.metadata
+        val md = player.metadata
         val state = player.controller?.playbackState
         val duration = (md?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0).coerceAtLeast(0)
         return mapOf(
