@@ -56,7 +56,7 @@ internal fun MainActivity.dialogHeader(title: String, sub: String, subColor: Int
 
 internal fun MainActivity.pickAutoLaunchApps() = pickApps("เปิดแอปตอนสตาร์ท (ลำดับที่เลือก = ลำดับเปิด)", "Auto-launch", Prefs.autoLaunchApps(this), Int.MAX_VALUE) { Prefs.setAutoLaunchApps(this, it) }
 
-internal fun MainActivity.pickBubbleApps() = pickApps("แอปในวงทางลัด (ไม่เกิน ${Bubble.MAX_APPS})", "Bubble", Prefs.bubbleApps(this), Bubble.MAX_APPS, includeSelf = true, extra = listOfNotNull((Bubble.MIC to "ไมค์ ผู้ช่วยเสียง (แตะเพื่อพูด / หยุด)").takeIf { Edition.shows(OwnerRow.VOICE) }) + Bubble.pickableActions().map { Bubble.actionKey(it) to "คำสั่ง: ${it.label}" }) { Prefs.setBubbleApps(this, it) }
+internal fun MainActivity.pickBubbleApps() = pickApps("แอปในวงทางลัด (ไม่เกิน ${Bubble.MAX_APPS})", "Bubble", Prefs.bubbleApps(this), Bubble.MAX_APPS, includeSelf = true, extra = listOfNotNull((Bubble.MIC to "ไมค์ ผู้ช่วยเสียง (แตะเพื่อพูด / หยุด)").takeIf { Edition.shows(OwnerRow.VOICE) }) + GestureActions.pickable(Bubble.pickableActions(), Prefs.dmsSeen(this)).map { Bubble.actionKey(it) to "คำสั่ง: ${it.label}" }) { Prefs.setBubbleApps(this, it) }
 
 /** #29/#32: lets the user pick launchable apps (at most [max]); check order is the saved order. */
 internal fun MainActivity.pickApps(title: String, tag: String, current: List<String>, max: Int, includeSelf: Boolean = false, extra: List<Pair<String, String>> = emptyList(), save: (List<String>) -> Unit) {

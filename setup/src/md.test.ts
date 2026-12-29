@@ -11,6 +11,9 @@ describe("md", () => {
   it("inline: images go through the mapper", () => {
     expect(inline("![รูป](media/a.jpg)", (s) => "/x/" + s)).toBe('<img alt="รูป" src="/x/media/a.jpg" loading="lazy">');
   });
+  it("inline: an .mp4 is a video, its poster is the .jpg of the same name", () => {
+    expect(inline("![คลิป](media/a.mp4)", (s) => "/x/" + s)).toBe('<video controls muted playsinline preload="none" aria-label="คลิป" poster="/x/media/a.jpg" src="/x/media/a.mp4"></video>');
+  });
   it("block: nested list, paragraph, photo placeholder dropped", () => {
     const h = block(["- **ทำอะไร:** A", "- ตั้งค่า:", "  - `x`: y", "  - z", "- ท้าย", "", "> [รูป: ไม่ต้องโชว์]", "ย่อหน้า", "ต่อ"]);
     expect(h).toBe("<ul><li><b>ทำอะไร:</b> A</li><li>ตั้งค่า:<ul><li><code>x</code>: y</li><li>z</li></ul></li><li>ท้าย</li></ul><p>ย่อหน้า ต่อ</p>");
@@ -33,7 +36,7 @@ import featuresEn from "@docs/02-features.en.md?raw";
 import featuresTh from "@docs/02-features.md?raw";
 
 describe("features doc, Thai and English", () => {
-  const media = Object.keys(import.meta.glob("@docs/media/*.jpg")).map((k) => "media/" + k.split("/").pop());
+  const media = Object.keys(import.meta.glob("@docs/media/*.{jpg,mp4}")).map((k) => "media/" + k.split("/").pop());
   const images = (md: string) => [...md.matchAll(/\]\((media\/[^)]+)\)/g)].map((m) => m[1]);
   // line by line: what kind of line it is, its photo, and its button names in order (the car's own text in both languages)
   const shape = (md: string) => md.split("\n").map((l, n) => [
@@ -46,6 +49,10 @@ describe("features doc, Thai and English", () => {
     expect(shape(featuresEn)).toEqual(shape(featuresTh));
   });
   it("use only photos that exist", () => {
-    for (const src of images(featuresTh)) expect(media).toContain(src);
+    for (const src of images(featuresTh)) {
+      expect(media).toContain(src);
+      if (src.endsWith(".mp4")) expect(media).toContain(src.replace(/\.mp4$/, ".jpg")); // poster
+    }
+    expect(images(featuresTh).filter((s) => s.endsWith(".mp4"))).toHaveLength(2);
   });
 });

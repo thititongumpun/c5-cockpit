@@ -86,6 +86,9 @@ object GestureActions {
         else -> null
     }
 
+    /** Picker list: no "ปิด DMS" until the car has shown DMS. An assigned gesture still runs. Pure. */
+    fun pickable(all: List<Action>, dmsSeen: Boolean) = all.filter { dmsSeen || it != Action.DMS_OFF }
+
     /** HVAC actions go to HvacControl; everything else has its own branch in GestureCam.runAction. */
     fun isHvac(a: Action) = a in setOf(Action.TEMP_DRV_UP, Action.TEMP_DRV_DOWN, Action.TEMP_PASS_UP, Action.TEMP_PASS_DOWN,
         Action.FAN_UP, Action.FAN_DOWN, Action.AC_TOGGLE, Action.AUTO_TOGGLE, Action.RECIRC_TOGGLE)

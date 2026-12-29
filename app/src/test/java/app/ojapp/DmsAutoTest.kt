@@ -39,4 +39,16 @@ class DmsAutoTest {
         assertEquals(true, DmsAuto.shouldSend(1, 2, true, false, 3))
         assertEquals(false, DmsAuto.shouldSend(1, 2, true, false, 4)) // cap
     }
+
+    @Test fun onlyOnOrOffProvesDms() {
+        assertEquals(true, DmsAuto.provesDms(1))
+        assertEquals(true, DmsAuto.provesDms(2))
+        for (v in listOf(0, 7, null)) assertEquals(false, DmsAuto.provesDms(v)) // car off / unknown / error
+    }
+
+    @Test fun pickerHidesDmsOffUntilSeen() {
+        val all = GestureActions.Action.entries.toList()
+        assertEquals(all - GestureActions.Action.DMS_OFF, GestureActions.pickable(all, dmsSeen = false))
+        assertEquals(all, GestureActions.pickable(all, dmsSeen = true))
+    }
 }

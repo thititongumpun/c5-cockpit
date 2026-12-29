@@ -48,6 +48,9 @@ object Prefs {
     fun dmsAuto(c: Context) = p(c).getBoolean("dmsAuto", false)
     fun setDmsAuto(c: Context, on: Boolean) = p(c).edit().putBoolean("dmsAuto", on).apply()
     /** The driver switched DMS on during this power mode; cleared on every power-mode change (DmsAuto). Kept across app restarts. */
+    /** The car has reported DMS on or off at least once; cars without the camera never do, so the DMS controls stay hidden. */
+    fun dmsSeen(c: Context) = p(c).getBoolean("dmsSeen", false)
+    fun setDmsSeen(c: Context) = p(c).edit().putBoolean("dmsSeen", true).apply()
     fun dmsDriverOn(c: Context) = p(c).getBoolean("dmsDriverOn", false)
     fun setDmsDriverOn(c: Context, on: Boolean) = p(c).edit().putBoolean("dmsDriverOn", on).apply()
     /** "lat,lng" saved by the Home button; the launcher's ⌂ then navigates there (Maps without a Google account has no "Home") */

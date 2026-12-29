@@ -148,5 +148,6 @@ footer p { margin: 0 0 6px; }
 .features .platform > p:first-child { font-size: 18px; line-height: 1.55; font-weight: 500; }
 .features .platform figure { margin: 14px 0 16px; }
 .features .platform figure img { background: #060a14; }
+.features .platform figure video { width: 100%; aspect-ratio: 12 / 5; background: #060a14; }
 .features h4 { margin: 20px 0 6px; font-size: 16px; color: var(--line-dk); }
 .features .note { margin: 16px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; color: var(--ink-2); }

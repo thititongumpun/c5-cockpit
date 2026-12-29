@@ -32,10 +32,12 @@ internal fun MainActivity.mainView() = screen {
                 }, lp(-1, 0, 1f))
         }, lp(0, -1, 1f))
         addView(col {
-            addView(head("DMS กล้องจับตาคนขับ", 32))
+            // INVISIBLE until the car has shown DMS, so the voice row below keeps its size and place
+            fun dmsOnly(v: View) = v.also { refresh += { it.visibility = if (Prefs.dmsSeen(context)) View.VISIBLE else View.INVISIBLE } }
+            addView(dmsOnly(head("DMS กล้องจับตาคนขับ", 32)))
                 // real state from CarInfoService get/feed and MCU frames; car off or unknown lights neither half, a tap still sends
-                addView(row("DMS ตอนนี้", { "รถบอกว่า: ${DmsAuto.status}" }, { Ui.dmsSide(DmsAuto.status) }) { on -> dms(if (on) CarInfoBus.DMS_ON else CarInfoBus.DMS_OFF) }, lp(-1, 0, 1f))
-                addView(row("DMS ปิดเอง", { "DMS auto-off ทุกครั้งที่สตาร์ท" }, { Prefs.dmsAuto(context) }) { on -> DmsAuto.cancelPending(context); Prefs.setDmsAuto(context, on) }, lp(-1, 0, 1f))
+                addView(dmsOnly(row("DMS ตอนนี้", { "รถบอกว่า: ${DmsAuto.status}" }, { Ui.dmsSide(DmsAuto.status) }) { on -> dms(if (on) CarInfoBus.DMS_ON else CarInfoBus.DMS_OFF) }), lp(-1, 0, 1f))
+                addView(dmsOnly(row("DMS ปิดเอง", { "DMS auto-off ทุกครั้งที่สตาร์ท" }, { Prefs.dmsAuto(context) }) { on -> DmsAuto.cancelPending(context); Prefs.setDmsAuto(context, on) }), lp(-1, 0, 1f))
             owner(OwnerRow.VOICE) { row("ผู้ช่วยเสียง", { VoiceAssistant.buttonSub() }, { VoiceAssistant.isRunning() }) { on -> if (on != VoiceAssistant.isRunning()) toggleVoice() } }?.let { addView(it, lp(-1, 0, 1f)) }
         }, lp(0, -1, 1f, left = 44))
     }, lp(0, -1, 1f))

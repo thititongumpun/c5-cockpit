@@ -9,8 +9,8 @@ import { installerPanel, PUBLIC } from "./main";
 import { sections } from "./md";
 import "./style.css";
 
-// docs/media/*.jpg, bundled; docs refer to them as media/<name>
-const media = import.meta.glob("@docs/media/*.jpg", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+// docs/media/*.jpg and clips, bundled; docs refer to them as media/<name>
+const media = import.meta.glob("@docs/media/*.{jpg,mp4}", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 const img = (src: string) => Object.entries(media).find(([k]) => k.endsWith("/" + src.replace(/^media\//, "")))?.[1] ?? src;
 
 let panel: HTMLElement | undefined;

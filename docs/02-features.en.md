@@ -8,6 +8,8 @@ Google Maps' own map shows on the driver's screen, with the route, the car and t
 
 ![Google's map across the driver's screen: the route, the next turn and the arrival time](media/show-cluster-google.jpg)
 
+![Clip: YouTube plays on the centre screen while Google's map stays on the driver's screen (the video is blurred here)](media/feat-youtube-map.mp4)
+
 ### Turn it on
 
 1. Open the C5 Store (ระบบ (System) → `เปิดร้าน` (Open the store)). Install `MicroG 8` and sign in with your Google account, then install `Google Maps`
@@ -113,7 +115,7 @@ Turns off the driver monitoring camera (DMS) by itself every time the car is rea
 
 If you turn DMS on yourself while driving, the app will not turn it off again until the next start (not yet confirmed in the car)
 
-> **Limits:** Tested on the C5 Ultimate only
+> **Limits:** Tested on the C5 Ultimate only. The DMS switches show only after the car has reported DMS on or off once (start the car), and stay hidden on cars without DMS
 
 ## Favorite button → 360 camera
 
@@ -171,6 +173,8 @@ Opens apps as floating windows, splits the screen between 2 apps, and gives a fl
 ## Open apps when the car starts
 
 Choose the apps that should open by themselves every time you start the car, for example music or Google Maps
+
+![Clip: start the car and Google Maps opens by itself, on the centre screen and the driver's screen](media/feat-start.mp4)
 
 ### Turn it on
 

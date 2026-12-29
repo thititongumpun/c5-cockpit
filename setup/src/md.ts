@@ -10,6 +10,7 @@ export function inline(s: string, img: (src: string) => string = (x) => x): stri
     if (p.startsWith("`") && p.endsWith("`") && p.length > 1) return `<code>${esc(p.slice(1, -1))}</code>`;
     return esc(p)
       .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)\.mp4\)/g, (_, a, base) => `<video controls muted playsinline preload="none" aria-label="${a}" poster="${esc(img(base + ".jpg"))}" src="${esc(img(base + ".mp4"))}"></video>`)
       .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, a, src) => `<img alt="${a}" src="${esc(img(src))}" loading="lazy">`)
       .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, "$1"); // links between docs files make no sense on the site

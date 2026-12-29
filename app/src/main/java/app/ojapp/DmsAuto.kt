@@ -21,6 +21,9 @@ object DmsAuto {
     fun frame(line: String): Pair<String, String>? = FRAME.find(line)?.let { m -> m.groupValues[1] to stateName(m.groupValues[2].toInt(16)) }
     /** Same values on the MCU frame and in CarInfo 327681/195 (vendor CarSettingID ID_CAR_OPPOSITION_SWITCH: 1 on, 2 off). */
     fun stateName(v: Int) = when (v) { 1 -> "on"; 2 -> "off"; 0 -> "car off"; else -> "unknown $v" }
+    /** Only a real on / off shows the car has DMS; car off, errors and unknown values do not. */
+    fun provesDms(v: Int?) = v == 1 || v == 2
+    private fun seen(c: Context, v: Int?) { if (provesDms(v)) Prefs.setDmsSeen(c) }
     @Volatile var status = "? (no signal yet)"; private set
     private val main = Handler(Looper.getMainLooper())
     private fun setStatus(s: String) { status = s; main.post { StatusPills.update(s) } } // any thread
@@ -46,6 +49,7 @@ object DmsAuto {
     fun refresh(c: Context) = CarInfoBus.get(c, CarInfoBus.DMS_MODULE, CarInfoBus.DMS_CMD) { v, msg ->
         log(c, "state $msg")
         v?.firstOrNull()?.let {
+            seen(c, it) // before setStatus: it redraws the eye
             setStatus("${stateName(it)} (get ${now()})")
             if (it == CarInfoBus.DMS_ON) onDmsOn(c) // restart mid-drive (OTA): the car may have turned it on while we were gone
         }
@@ -62,6 +66,7 @@ object DmsAuto {
             // the feed may repeat an unchanged value with every CAN update: log only changes
             if (cmd == CarInfoBus.DMS_CMD && x != null && x != lastBus) {
                 lastBus = x
+                seen(c, x)
                 setStatus("${stateName(x)} (bus ${now()})")
                 log(c, "state bus: ${stateName(x)}")
                 if (x == CarInfoBus.DMS_ON) onDmsOn(c)
@@ -76,6 +81,8 @@ object DmsAuto {
         val f = listOf("-v", "brief", "-T", "1", "-s", FRAME_TAG)
         frames = LogWatch(f, f, { log(c, "state watch: $it") }) { l ->
             frame(l)?.let { (dir, st) ->
+                // Read only: a Write is just a command, also sent on a car without DMS
+                if (dir == "Read" && (st == "on" || st == "off")) Prefs.setDmsSeen(c)
                 if (dir == "Read") setStatus("$st (car ${now()})")
                 log(c, "state ${if (dir == "Read") "car" else "cmd"}: $st")
                 if (dir == "Write" && st == "on") main.post { setDriverOn(c, "on command") }

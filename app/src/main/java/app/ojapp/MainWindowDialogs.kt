@@ -63,7 +63,7 @@ internal fun MainActivity.pickGestures() {
 internal fun MainActivity.pickGestureAction(code: Int, onPicked: () -> Unit) {
     val d = AlertDialog.Builder(this).create()
     val cur = GestureActions.actionFor(Prefs.gestureMap(this), code)
-    val actions = Edition.actions()
+    val actions = GestureActions.pickable(Edition.actions(), Prefs.dmsSeen(this))
     val grid = col {
         for (row in actions.chunked(4)) addView(line {
             for ((k, a) in row.withIndex()) addView(Ui.text(context, GestureActions.shortLabel(a).let { if (a == GestureActions.Action.NONE) "ไม่ทำอะไร" else it }, 26f,

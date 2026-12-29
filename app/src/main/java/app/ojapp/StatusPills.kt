@@ -242,6 +242,7 @@ object StatusPills {
     fun update(status: String) {
         val s = status.substringBefore(' ')
         paint(dms, "DMS ${if (s == "car") "car off" else s}", colorFor(s))
+        dms?.apply { visibility = if (Prefs.dmsSeen(context)) android.view.View.VISIBLE else android.view.View.GONE }
     }
 
     fun wifi(enabled: Boolean, ssid: String?) {
