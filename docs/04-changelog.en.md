@@ -2,9 +2,23 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
 
+## 0.2.29975900: Music card on the Google Maps map
+
+29 Dec 2026 · latest version
+
+### New
+
+- **Music card on the Google Maps map** The song that is playing shows on the centre-screen map with its cover, title and previous, play or pause, next. It works with any music app, not with video apps. You need the latest Google Maps from the C5 Store. Tested in one car with Spotify and YouTube Music
+- **Play on the card starts your last music app** When nothing plays, the card shows the music app you used last; press play to start it. Some apps may open without starting to play
+- **The new-version box says what is new** The `มี C5 App รุ่นใหม่` (A new C5 App version is available) box lists the changes under the version. You see it from the version after this one
+
+### Improved
+
+- **DMS switches hidden on cars without DMS** The DMS switches show after the car has reported DMS on or off once (start the car)
+
 ## 0.2.29974440: Google's map on the driver's screen
 
-28 Dec 2026 · latest version
+28 Dec 2026
 
 ### New
 

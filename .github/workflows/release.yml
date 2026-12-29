@@ -77,7 +77,8 @@ jobs:
           cp "$apk" "out/ojapp-probe-$CODE.apk"
           SHA=$(sha256sum "out/ojapp-probe-$CODE.apk" | cut -d' ' -f1)
           # same line as tools/release.sh (Updater.parse)
-          printf '{"versionCode":%s,"versionName":"%s","apk":"ojapp-probe-%s.apk","sha256":"%s"}\n' "$CODE" "$NAME" "$CODE" "$SHA" > out/version.json
+          NOTES=$(python3 .github/release-notes.py "$NAME" docs/04-changelog.md)
+          printf '{"versionCode":%s,"versionName":"%s","apk":"ojapp-probe-%s.apk","sha256":"%s","notes":%s}\n' "$CODE" "$NAME" "$CODE" "$SHA" "$NOTES" > out/version.json
       - name: Put APK and video into the page
         run: |
           mkdir -p setup/dist/api

@@ -60,7 +60,7 @@ internal class MainUpdateFlow(private val a: MainActivity) {
             // owner 2026-11-29: notice only, nothing downloads until อัปเดตเลย (was: auto download, #26)
             asking = true
             logRow("update", linkedMapOf("what" to "notice", "code" to v.code, "bytes" to bytes))
-            ask("มี C5 App รุ่นใหม่", "${v.name} · ${sizeText(bytes)}", "อัปเดตเลย", "อัปเดตทีหลัง", {
+            ask("มี C5 App รุ่นใหม่", Updater.noticeBody(v.name, sizeText(bytes), v.notes), "อัปเดตเลย", "อัปเดตทีหลัง", {
                 asking = false
                 Prefs.setSkippedUpdate(this, v.code); Prefs.setUpdateLaterAt(this, System.currentTimeMillis())
                 logRow("update", linkedMapOf("what" to "later", "code" to v.code))

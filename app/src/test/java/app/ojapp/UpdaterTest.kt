@@ -24,6 +24,16 @@ class UpdaterTest {
         assertFalse(Updater.shaMatches("abcd13", v.sha256))
         assertNull(Updater.parse("{}"))
     }
+    @Test fun releaseNotes() {
+        val base = """"versionCode":42,"versionName":"0.1.42","apk":"ojapp-probe-42.apk","sha256":"ab""""
+        assertTrue("old file: no notes", Updater.parse("{$base}")!!.notes.isEmpty())
+        val v = Updater.parse("""{$base,"notes":["แผนที่ Google บนหน้าปัด","แท็บ แผนที่ สั้นลง"]}""")!!
+        assertEquals(listOf("แผนที่ Google บนหน้าปัด", "แท็บ แผนที่ สั้นลง"), v.notes)
+        assertEquals("0.1.42", v.name) // a note never reads as another field
+        assertEquals("0.1.42 · 9.5 MB", Updater.noticeBody("0.1.42", "9.5 MB", emptyList()))
+        assertEquals("0.1.42 · 9.5 MB\n\n• a\n• b", Updater.noticeBody("0.1.42", "9.5 MB", listOf("a", "b")))
+        assertEquals(6, Updater.noticeBody("n", "s", List(9) { "x" }).lines().count { it.startsWith("• ") }) // the box must fit the screen
+    }
     @Test fun shouldPrompt() {
         val h = Updater.LATER_MS
         assertTrue(Updater.shouldPrompt(latest = 30, installed = 20, laterCode = 0, laterAt = 0, now = 5 * h, wifi = true))

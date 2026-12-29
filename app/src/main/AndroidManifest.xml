@@ -120,5 +120,8 @@
         <!-- plan 117: the car's battery percent for the Maps Automotive build; read-only, caller checked in code -->
         <provider android:name=".BatteryProvider" android:authorities="app.ojapp.battery" android:exported="true"
             tools:ignore="ExportedContentProvider" />
+        <!-- the music card on Maps Automotive: caller's package and certificate checked in code -->
+        <provider android:name=".MapsMusicProvider" android:authorities="app.ojapp.music" android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

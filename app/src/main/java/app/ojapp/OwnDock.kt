@@ -196,7 +196,8 @@ object OwnDock {
         setOnClickListener { on() }
     }
 
-    private val MUSIC = listOf("com.spotify.music", "app.morphe.android.apps.youtube.music", "com.google.android.apps.youtube.music")
+    /** Also the only players [MapsMusic] shows and controls. */
+    internal val MUSIC = listOf("com.spotify.music", "app.morphe.android.apps.youtube.music", "com.google.android.apps.youtube.music")
 
     private fun buildDock(c: Context): View {
         val music = MUSIC.firstOrNull { c.packageManager.getLaunchIntentForPackage(it) != null }

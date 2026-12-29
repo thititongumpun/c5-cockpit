@@ -19,6 +19,9 @@ object Prefs {
     /** #59: ms of the last successful cloud backup, 0 = never */
     fun backupAt(c: Context) = p(c).getLong("backupAt", 0L)
     fun setBackupAt(c: Context, ms: Long) = p(c).edit().putLong("backupAt", ms).apply()
+    /** The music app last shown on the Maps music card, offered again when nothing plays. */
+    fun mapsMusicLast(c: Context): String? = p(c).getString("mapsMusicLast", null)
+    fun setMapsMusicLast(c: Context, pkg: String) = p(c).edit().putString("mapsMusicLast", pkg).apply()
     fun serviceMode(c: Context) = p(c).getBoolean("serviceMode", false)
     fun setServiceMode(c: Context, on: Boolean) { p(c).edit().putBoolean("serviceMode", on).commit() }
     fun serviceSnapshot(c: Context): String? = p(c).getString("serviceSnapshot", null)

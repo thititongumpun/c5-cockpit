@@ -47,12 +47,12 @@ object ClusterMusic {
         MediaMetadata.METADATA_KEY_AUTHOR,
         MediaMetadata.METADATA_KEY_WRITER,
     )
-    private val BITMAP_KEYS = listOf(
+    internal val BITMAP_KEYS = listOf(
         MediaMetadata.METADATA_KEY_ALBUM_ART,
         MediaMetadata.METADATA_KEY_ART,
         MediaMetadata.METADATA_KEY_DISPLAY_ICON,
     )
-    private val URI_KEYS = listOf(
+    internal val URI_KEYS = listOf(
         MediaMetadata.METADATA_KEY_ALBUM_ART_URI,
         MediaMetadata.METADATA_KEY_ART_URI,
         MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI,
@@ -455,7 +455,7 @@ object ClusterMusic {
         return Track(mc.packageName ?: "", title, artist, cover, playing, stopped, posSec, durSec, readAt)
     }
 
-    private fun extractTitle(md: MediaMetadata?): String {
+    internal fun extractTitle(md: MediaMetadata?): String {
         if (md == null) return ""
         for (k in TITLE_KEYS) {
             val s = md.getString(k)?.trim()
@@ -464,7 +464,7 @@ object ClusterMusic {
         return md.description.title?.toString()?.trim().orEmpty()
     }
 
-    private fun extractArtist(md: MediaMetadata?): String {
+    internal fun extractArtist(md: MediaMetadata?): String {
         if (md == null) return ""
         for (k in ARTIST_KEYS) {
             val s = md.getString(k)?.trim()
