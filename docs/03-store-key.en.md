@@ -20,3 +20,11 @@ If the store shows **อัปเดต** (Update), you can press it right away.
 ## When the C5 Store does not open
 
 If it cannot connect to the store, check that the Wi-Fi or hotspot has internet, then press **ลองอีกครั้ง** (Try again). If your access has been cancelled, contact the developer. The apps that are already installed still open
+
+## What the store knows about your car
+
+- A random number for this installation of C5 App. No name, phone number or Google account
+- The head unit's model, its software build and the Android version, which Android itself sends every time the app contacts the store. The developer uses them to see which car versions use the app, and gets them in a private Telegram message the first time the car opens the store
+- The time of the first and the last visit, and the number of apps downloaded
+
+The store keeps no location, no trips and no logs from the car. The IP address is used only to limit the number of requests and is not saved
