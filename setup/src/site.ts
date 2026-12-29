@@ -5,7 +5,6 @@ import storeTh from "@docs/03-store-key.md?raw";
 import changelogEn from "@docs/04-changelog.en.md?raw";
 import changelogTh from "@docs/04-changelog.md?raw";
 import { L, lang, setLang, type Lang } from "./i18n";
-import { apkDownloads } from "./downloads";
 import { installerPanel, PUBLIC } from "./main";
 import { sections } from "./md";
 import "./style.css";
@@ -23,9 +22,6 @@ const app = document.getElementById("app")!;
 
 // Public repo of a GitHub Pages project site (<owner>.github.io/<repo>/), null elsewhere (owner's own setup page).
 const repo = location.hostname.endsWith(".github.io") ? `https://github.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}` : null;
-// Counted in the visitor's browser, once per page load. VITE_REPO (owner/name) is for a preview that is not on github.io.
-const countRepo = repo?.slice("https://github.com/".length) ?? import.meta.env.VITE_REPO;
-let downloads: Promise<number | null> | undefined;
 
 const h = (html: string) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
 const icon = {
@@ -281,16 +277,14 @@ const thDate = (iso: string) => new Date(iso).toLocaleDateString(L("th-TH-u-ca-g
 
 /** Home: latest C5 App version (api/version.json, written by the release) and the store list (store proxy /store-list). */
 async function fillNow() {
-  const get = (u: string) => fetch(u, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-  const [v, apps] = await Promise.all([get("api/version.json"), __STORE_BASE__ ? get(`${__STORE_BASE__}/store-list`) : null]);
-  const ver = document.getElementById("ver"), list = document.getElementById("apps");
-  if (!ver || !list) return; // left the home page meanwhile
-  if (countRepo) void (downloads ??= fetch(`https://api.github.com/repos/${countRepo}/releases?per_page=100`).then((r) => (r.ok ? r.json() : null)).then(apkDownloads).catch(() => null)).then((n) => {
-    const dl = document.getElementById("dl");
-    if (!dl || !n) return; // no answer or nothing yet: the line stays hidden
-    dl.innerHTML = L(`ดาวน์โหลดจาก GitHub แล้ว <b>${n.toLocaleString("th-TH")}</b> ครั้ง รวมทุกรุ่น`, `Downloaded from GitHub <b>${n.toLocaleString("en-GB")}</b> times, all versions`);
-    dl.hidden = false;
-  });
+  const get = (u: string) => fetch(u, { cache: "no-cache" }).then((r) => (r.ok ? r : null)).catch(() => null);
+  const [vr, sr] = await Promise.all([get("api/version.json"), __STORE_BASE__ ? get(`${__STORE_BASE__}/store-list`) : null]);
+  const [v, apps] = await Promise.all([vr, sr].map((r) => r?.json().catch(() => null)));
+  const ver = document.getElementById("ver"), list = document.getElementById("apps"), dl = document.getElementById("dl");
+  if (!ver || !list || !dl) return; // left the home page meanwhile
+  // Cars that opened the C5 Store, counted by our server; it sends the number only from 5 cars up.
+  const cars = Number(sr?.headers.get("x-c5-cars"));
+  if (cars >= 5) { dl.innerHTML = L(`รถที่ใช้ร้าน C5 แล้ว <b>${cars}</b> คัน`, `<b>${cars}</b> cars use the C5 Store`); dl.hidden = false; }
   if (v?.versionName) ver.innerHTML = `<h2>${L("C5 App รุ่นล่าสุด", "Latest C5 App")}</h2><p class="big">${esc(String(v.versionName))}</p>
     <p><a href="#/changelog">${L("มีอะไรใหม่", "What is new")}</a> · <a href="api/apk" download="c5-app-${esc(String(v.versionName))}.apk">${L("ดาวน์โหลด APK", "Download the APK")}</a>${repo ? ` · <a href="${repo}/releases" target="_blank" rel="noopener">${L("ทุกเวอร์ชัน", "All versions")}</a>` : ""}</p>`;
   if (Array.isArray(apps) && apps.length) list.innerHTML = `<h2>${L("แอปในร้าน C5", "Apps in the C5 Store")}</h2><ul class="apps">${
