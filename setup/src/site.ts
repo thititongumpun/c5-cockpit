@@ -5,6 +5,7 @@ import storeTh from "@docs/03-store-key.md?raw";
 import changelogEn from "@docs/04-changelog.en.md?raw";
 import changelogTh from "@docs/04-changelog.md?raw";
 import { L, lang, setLang, type Lang } from "./i18n";
+import { apkDownloads } from "./downloads";
 import { installerPanel, PUBLIC } from "./main";
 import { sections } from "./md";
 import "./style.css";
@@ -22,6 +23,9 @@ const app = document.getElementById("app")!;
 
 // Public repo of a GitHub Pages project site (<owner>.github.io/<repo>/), null elsewhere (owner's own setup page).
 const repo = location.hostname.endsWith(".github.io") ? `https://github.com/${location.hostname.split(".")[0]}/${location.pathname.split("/")[1]}` : null;
+// Counted in the visitor's browser, once per page load. VITE_REPO (owner/name) is for a preview that is not on github.io.
+const countRepo = repo?.slice("https://github.com/".length) ?? import.meta.env.VITE_REPO;
+let downloads: Promise<number | null> | undefined;
 
 const h = (html: string) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
 const icon = {
@@ -226,15 +230,36 @@ const station = (i: number, s: { th: string; en: string }, state: "done" | "cur"
     <span class="nm"><b>${L(s.th, s.en)}</b>${lang === "th" ? `<small>${s.en}</small>` : ""}</span>
   </${tag}>`;
 
+/** The driver's screen, edge to edge under the green line: what the app is for, before any words. */
+const stage = () => `
+  <figure class="stage">
+    <img src="${img("media/show-cluster-google.jpg")}" width="1600" height="729" fetchpriority="high"
+      alt="${L("หน้าปัด Omoda C5 แสดงแผนที่ Google เต็มจอ มีการ์ดเลี้ยว เส้นทาง และเวลาถึง", "The Omoda C5 driver's screen showing Google's map full width, with the turn card, the route and the arrival time")}">
+    <figcaption>${L("แผนที่ Google เต็มหน้าปัด: เส้นทาง เลี้ยวถัดไป และเวลาถึง", "Google's map across the driver's screen: the route, the next turn and the arrival time")}</figcaption>
+  </figure>`;
+
+const shot = (src: string, h: number, lead: string, text: string, cls = "") =>
+  `<figure${cls ? ` class="${cls}"` : ""}><img src="${img(src)}" width="${cls ? 1600 : 1200}" height="${h}" alt="${lead}: ${text}" loading="lazy"><figcaption><b>${lead}</b> ${text}</figcaption></figure>`;
+
 function home() {
   const feats = sections(featuresMd, img).sections.map((s) => s.title);
   return `
     <section class="hero">
-      <h1>C5 App</h1>
-      <p class="lead">${L("แอปเสริมจอกลาง Omoda C5: แผนที่และการ์ดเลี้ยวบนหน้าปัด ปิด DMS เอง ท่าปัดสั่งแอร์ และอีกหลายอย่าง", "An add-on app for the Omoda C5 centre screen: map and turn card on the driver's screen, DMS turned off for you, swipe gestures for the air conditioning, and more")}</p>
+      <h1>${L("Google Maps บนจอคนขับ Omoda C5", "Google Maps on the Omoda C5 driver's screen")}</h1>
+      <p class="lead">${L("C5 App เป็นแอปเสริมจอกลาง: ส่งแผนที่และการ์ดเลี้ยวขึ้นหน้าปัด ปิด DMS เอง สั่งแอร์ด้วยท่าปัด และอีกหลายอย่าง", "C5 App is an add-on app for the centre screen: it puts the map and the turn card on the driver's screen, turns DMS off for you, sets the air conditioning with a swipe, and more")}</p>
       <a class="primary" href="#/install">${L("เริ่มติดตั้ง", "Start the install")} ${icon.arrow}</a>
       <a class="ghost" href="#/store">${L("เปิดร้าน C5", "C5 Store")} ${icon.arrow}</a>
       <p class="fine">${L("ทำเองได้: มือถือ Android หรือคอม กับสาย USB หนึ่งเส้น ติดตั้งครั้งเดียว อัปเดตเอง", "Do it yourself: an Android phone or a computer, and one USB cable. Install once, it updates itself")}</p>
+      <p class="count" id="dl" hidden></p>
+    </section>
+    <section class="show">
+      <h2>${L("เห็นอะไรบนจอรถ", "What you see in the car")}</h2>
+      <div class="shots">
+        ${shot("media/show-centre-maps.jpg", 579, L("จอกลาง", "Centre screen"), L("Google Maps รุ่นสำหรับจอรถ เลือกไอคอนรถและตึก 3 มิติได้ ความเร็วกับแบตอยู่มุมซ้ายล่าง", "Google Maps made for car screens. You can choose a car icon and 3D buildings. Speed and battery sit bottom left"), "wide")}
+        ${shot("media/show-cluster-box.jpg", 778, L("กรอบแผนที่", "Map box"), L("แผนที่อยู่กลางหน้าปัด พร้อมเลี้ยวถัดไปและเพลงที่เล่นอยู่", "The map in the middle of the driver's screen, with the next turn and the song that is playing"))}
+        ${shot("media/show-turn-lane.jpg", 900, L("การ์ดเลี้ยว", "Turn card"), L("ระยะ ทิศที่ต้องเลี้ยว และเลนที่ต้องใช้ อยู่ตรงหน้าคนขับ", "The distance, the direction and the lane to use, in front of the driver"))}
+      </div>
+      <p class="fine">${L("ภาพถ่ายจากรถของผู้พัฒนา", "Photos from the developer's car")} · <a href="#/features">${L("ดูทุกฟีเจอร์และวิธีเปิด", "All features and how to turn them on")}</a></p>
     </section>
     <section class="now" id="now" hidden>
       <div class="card" id="ver"></div>
@@ -260,6 +285,12 @@ async function fillNow() {
   const [v, apps] = await Promise.all([get("api/version.json"), __STORE_BASE__ ? get(`${__STORE_BASE__}/store-list`) : null]);
   const ver = document.getElementById("ver"), list = document.getElementById("apps");
   if (!ver || !list) return; // left the home page meanwhile
+  if (countRepo) void (downloads ??= fetch(`https://api.github.com/repos/${countRepo}/releases?per_page=100`).then((r) => (r.ok ? r.json() : null)).then(apkDownloads).catch(() => null)).then((n) => {
+    const dl = document.getElementById("dl");
+    if (!dl || !n) return; // no answer or nothing yet: the line stays hidden
+    dl.innerHTML = L(`ดาวน์โหลดจาก GitHub แล้ว <b>${n.toLocaleString("th-TH")}</b> ครั้ง รวมทุกรุ่น`, `Downloaded from GitHub <b>${n.toLocaleString("en-GB")}</b> times, all versions`);
+    dl.hidden = false;
+  });
   if (v?.versionName) ver.innerHTML = `<h2>${L("C5 App รุ่นล่าสุด", "Latest C5 App")}</h2><p class="big">${esc(String(v.versionName))}</p>
     <p><a href="#/changelog">${L("มีอะไรใหม่", "What is new")}</a> · <a href="api/apk" download="c5-app-${esc(String(v.versionName))}.apk">${L("ดาวน์โหลด APK", "Download the APK")}</a>${repo ? ` · <a href="${repo}/releases" target="_blank" rel="noopener">${L("ทุกเวอร์ชัน", "All versions")}</a>` : ""}</p>`;
   if (Array.isArray(apps) && apps.length) list.innerHTML = `<h2>${L("แอปในร้าน C5", "Apps in the C5 Store")}</h2><ul class="apps">${
@@ -304,8 +335,8 @@ function doc(md: string, cls: string) {
 function render() {
   const [requested = "", sub] = location.hash.replace(/^#\/?/, "").split("/");
   const route = requested === "key" ? "store" : requested;
-  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "store" ? doc(storeMd, "store") : route === "changelog" ? doc(changelogMd, "changelog") : home();
-  app.replaceChildren(h(header(route) + `<div class="wrap">${page}</div>` + footer()));
+  const page = route === "install" ? install() : route === "features" ? doc(featuresMd, "features") : route === "store" ? doc(storeMd, "store") : route === "changelog" ? doc(changelogMd, "changelog") : null;
+  app.replaceChildren(h(header(route) + (page ? "" : stage()) + `<div class="wrap">${page ?? home()}</div>` + footer()));
   if (route === "install") {
     const extra = STEPS[store.step].extra;
     if (extra) document.getElementById("extra")!.append(extra());

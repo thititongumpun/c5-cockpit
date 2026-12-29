@@ -1,0 +1,56 @@
+# Manual run (gh workflow run site.yml): the setup page from main goes to GitHub Pages with the latest release's APK.
+# No app build and no release, so cars see nothing new. The github-pages environment must allow branch main.
+# Never start it while a release run is queued or in progress (the first step refuses), and push no tag until it is done.
+name: site
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: No release run under way
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a release deploys this page itself; beside it this run could leave the older APK on the page
+          n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --limit 20 --json status --jq '[.[] | select(.status != "completed")] | length')
+          [ "$n" = 0 ] || { echo "::error::a release run is queued or in progress: start this one again when it has finished"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Setup page tests and build
+        working-directory: setup
+        run: npm ci && npm test && VITE_PUBLIC=1 npm run build
+      - name: Put the latest release's APK and the video into the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern version.json --pattern 'ojapp-probe-*.apk' --dir out
+          APK=$(grep -o '"apk":"[^"]*"' out/version.json | cut -d'"' -f4)
+          SHA=$(grep -o '"sha256":"[^"]*"' out/version.json | cut -d'"' -f4)
+          # the page must offer exactly the file the release describes
+          [[ $APK =~ ^ojapp-probe-[0-9]+\.apk$ ]] && [ "$(sha256sum "out/$APK" | cut -d' ' -f1)" = "$SHA" ] \
+            || { echo "::error::release APK does not match its version.json"; exit 1; }
+          mkdir -p setup/dist/api
+          cp "out/$APK" setup/dist/api/apk
+          cp out/version.json setup/dist/api/version.json
+          cp docs/media/adb-switch.mp4 setup/dist/
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: setup/dist
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

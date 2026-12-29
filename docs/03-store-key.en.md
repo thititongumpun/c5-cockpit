@@ -4,6 +4,8 @@ On the car screen, connect to Wi-Fi or a hotspot, then open **C5 App → ระ�
 
 ## Apps in the store
 
+![Google Maps for car screens on the centre screen: the car icon, 3D buildings, chargers, the car's speed and battery](media/show-centre-maps.jpg)
+
 - Google Maps that sends lane and next-turn data to C5 App
 - microG, YouTube and speech (TTS), the same versions as on the developer's car
 

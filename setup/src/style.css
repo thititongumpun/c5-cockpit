@@ -120,4 +120,23 @@ footer p { margin: 0 0 6px; }
 .apps li { display: flex; flex-direction: column; padding: 8px 0; border-top: 1px solid var(--rule); }
 .apps li:first-child { border-top: 0; }
 .apps span { font: 14px/1.4 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
-.hero .ghost { text-decoration: none; }
+.hero .ghost { text-decoration: none; margin-left: 6px; }
+
+/* home: the driver's screen under the line, then what else shows in the car */
+.stage { margin: 0; background: #060a14; }
+/* never taller than about half the window: the heading and the install button stay on the first screen */
+.stage img { display: block; width: min(100%, 1180px, 46vh * 1600 / 729); height: auto; margin: 0 auto; }
+.stage figcaption { max-width: 720px; margin: 0 auto; padding: 8px 16px 12px; color: #b6c2d6; }
+@media (min-width: 700px) { .stage img { mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); } }
+.count { margin: 10px 0 0; color: var(--ink-2); }
+.count b { color: var(--line-dk); font-size: 20px; font-variant-numeric: tabular-nums; }
+.show h2 { margin-top: 36px; }
+.shots { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; }
+.shots figure { margin: 0; }
+.shots .wide { grid-column: 1 / -1; }
+.shots img { display: block; width: 100%; height: auto; border-radius: 12px; background: #060a14; }
+.shots figure:not(.wide) img { aspect-ratio: 3 / 2; object-fit: cover; object-position: 50% 0; }
+.shots figcaption { font-size: 15px; line-height: 1.5; margin-top: 6px; }
+.shots figcaption b { color: var(--ink); }
+.show .fine { margin: 14px 0 0; }
+@media (max-width: 520px) { .shots { grid-template-columns: 1fr; } }
