@@ -317,6 +317,7 @@ function doc(md: string, cls: string) {
     <section class="page ${cls}">
       <h1>${d.title}</h1>
       <div class="lead">${d.intro}</div>
+      ${cls === "features" ? `<nav class="index" aria-label="${L("ฟีเจอร์ทั้งหมด", "All features")}">${d.sections.map((s, i) => `<a href="#/features/${i}">${s.title}</a>`).join("")}</nav>` : ""}
       <div class="line read">${d.sections.map((s, i) => `
         <article class="stop" id="s${i}">
           <div class="stn next"><span class="dot"></span><span class="nm"><b>${s.title}</b></span></div>
@@ -338,10 +339,32 @@ function render() {
   if (document.getElementById("now")) void fillNow();
   const name = ({ install: L("ติดตั้ง", "Install"), features: L("ฟีเจอร์", "Features"), store: L("เปิดร้าน C5", "C5 Store"), changelog: L("มีอะไรใหม่", "What is new") } as Record<string, string>)[route];
   document.title = name ? `${name} · C5 App` : L("C5 App · แอปเสริมจอกลาง Omoda C5", "C5 App · add-on app for the Omoda C5 centre screen");
-  if (sub) document.getElementById("s" + sub)?.scrollIntoView();
+  land(sub);
+}
+
+let landing: AbortController | undefined;
+/** Scrolls to station `sub` of a doc page and keeps it there while the photos above it load. */
+function land(sub: string | undefined) {
+  landing?.abort();
+  const at = sub ? document.getElementById("s" + sub) : null;
+  if (!at) return;
+  at.style.scrollMarginTop = `${(document.querySelector<HTMLElement>(".bar")?.offsetHeight ?? 60) + 12}px`; // the sticky bar is two rows on a phone
+  at.scrollIntoView();
+  // lazy photos above the station have no reserved height: load them now and land again as each one arrives,
+  // until the reader moves the page
+  const { signal } = (landing = new AbortController());
+  for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => landing?.abort(), { signal, passive: true });
+  for (const i of app.querySelectorAll("img")) {
+    if (!(i.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_FOLLOWING)) break;
+    i.loading = "eager";
+    i.addEventListener("load", () => at.scrollIntoView(), { once: true, signal });
+  }
 }
 
 app.addEventListener("click", (e) => {
+  // the same station again: the hash does not change, so no hashchange comes
+  const same = (e.target as HTMLElement).closest<HTMLAnchorElement>(".index a");
+  if (same && same.hash === location.hash) { land(location.hash.split("/")[2]); return; }
   const t = (e.target as HTMLElement).closest<HTMLElement>("[data-go],[data-device],[data-model],[data-lang]");
   if (!t) return;
   if (t.dataset.lang) { e.preventDefault(); setLang(t.dataset.lang as Lang); return; }

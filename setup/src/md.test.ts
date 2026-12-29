@@ -28,3 +28,24 @@ describe("md", () => {
     expect(d.sections).toEqual([{ title: "หนึ่ง", html: "<ul><li>a</li></ul>" }, { title: "สอง", html: "<p>ข้อความ</p>" }]);
   });
 });
+
+import featuresEn from "@docs/02-features.en.md?raw";
+import featuresTh from "@docs/02-features.md?raw";
+
+describe("features doc, Thai and English", () => {
+  const media = Object.keys(import.meta.glob("@docs/media/*.jpg")).map((k) => "media/" + k.split("/").pop());
+  const images = (md: string) => [...md.matchAll(/\]\((media\/[^)]+)\)/g)].map((m) => m[1]);
+  // line by line: what kind of line it is, its photo, and its button names in order (the car's own text in both languages)
+  const shape = (md: string) => md.split("\n").map((l, n) => [
+    n + 1,
+    /^(#{1,3} |> |!\[|\s*- )/.exec(l)?.[1] ?? (/^\d+\. /.test(l) ? "1. " : l ? "p" : ""),
+    ...images(l),
+    ...[...l.matchAll(/`([^`]+)`/g)].map((m) => m[1]),
+  ].join(" | "));
+  it("match line by line: headings, steps, notes, photos and button names", () => {
+    expect(shape(featuresEn)).toEqual(shape(featuresTh));
+  });
+  it("use only photos that exist", () => {
+    for (const src of images(featuresTh)) expect(media).toContain(src);
+  });
+});

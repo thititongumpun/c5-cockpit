@@ -140,3 +140,13 @@ footer p { margin: 0 0 6px; }
 .shots figcaption b { color: var(--ink); }
 .show .fine { margin: 14px 0 0; }
 @media (max-width: 520px) { .shots { grid-template-columns: 1fr; } }
+
+/* features: jump list, then per station one lead sentence, the photo, steps, and the limits in small type */
+.index { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; }
+.index a { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border: 1px solid var(--rule); border-radius: 999px; color: var(--ink); font-size: 15px; font-weight: 600; text-decoration: none; }
+.index a:hover { border-color: var(--line-dk); color: var(--line-dk); }
+.features .platform > p:first-child { font-size: 18px; line-height: 1.55; font-weight: 500; }
+.features .platform figure { margin: 14px 0 16px; }
+.features .platform figure img { background: #060a14; }
+.features h4 { margin: 20px 0 6px; font-size: 16px; color: var(--line-dk); }
+.features .note { margin: 16px 0 0; padding: 12px 0 0; border: 0; border-top: 1px solid var(--rule); border-radius: 0; background: none; color: var(--ink-2); }
