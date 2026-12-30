@@ -58,12 +58,12 @@ object ServiceMode {
             val body = Backup.snapshot(c)
             Thread { backupResult.set(try { Backup.send(c, body) } catch (t: Throwable) { "$t" }) }.also { it.start() }
         }
-        step(out, "บันทึกสวิตช์ไว้") {
+        step(out, tr("Save switches", "บันทึกสวิตช์ไว้")) {
             if (!Prefs.serviceMode(c)) Prefs.setServiceSnapshot(c, snapshotNow(c).toJson()) // a second tap must not overwrite the real one
             Prefs.setServiceMode(c, true)
             null
         }
-        step(out, "ปิดสวิตช์ของ C5 App") {
+        step(out, tr("Turn off C5 App switches", "ปิดสวิตช์ของ C5 App")) {
             Prefs.setGaugeMap(c, false); Prefs.setGaugeMapAlways(c, false); Prefs.setTbt(c, false); Prefs.setDmsAuto(c, false)
             Prefs.setBubble(c, false); Prefs.setAutoLaunch(c, false); Prefs.setEvStations(c, false)
             ClusterMusic.setEnabled(c, false)
@@ -76,17 +76,17 @@ object ServiceMode {
             c.stopService(Intent(c, MapSpikeService::class.java))
             null
         }
-        step(out, "แสดงแถบล่าง") { Dock.on(c, Dock.Event.USER_OFF, "service", say = false); DockProbe.restore(c, "service"); null }
+        step(out, tr("Show the dock", "แสดงแถบล่าง")) { Dock.on(c, Dock.Event.USER_OFF, "service", say = false); DockProbe.restore(c, "service"); null }
         if (!Edition.PUBLIC) step(out, "แสดงแผนที่เดิมของรถ") { if (DeviceOwner.isOwner(c)) DeviceOwner.setMapsHidden(c, false, "service") else "ไม่ได้เป็น Device Owner" }
-        step(out, "คืนค่าหน้าต่างลอย") {
+        step(out, tr("Restore floating windows", "คืนค่าหน้าต่างลอย")) {
             val list = freeformRestore(Freeform.decodeOrig(Prefs.freeformOrig(c)))
-            if (list.isEmpty()) "ค่าหน้าต่างลอยเดิมไม่ได้บันทึกไว้ (เปิดไว้ตามเดิม)"
+            if (list.isEmpty()) tr("Old floating window values cannot be restored: never saved (left on)", "ค่าหน้าต่างลอยเดิมไม่ได้บันทึกไว้ (เปิดไว้ตามเดิม)")
             else { list.forEach { (n, v) -> if (v == null) Settings.Global.putString(c.contentResolver, n, null) else Settings.Global.putInt(c.contentResolver, n, v) }; null }
         }
-        step(out, "ปิด Accessibility ของ C5 App") {
+        step(out, tr("Turn off C5 App Accessibility", "ปิด Accessibility ของ C5 App")) {
             val cur = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
             val next = withoutService(cur)
-            if (next == null) "ไม่มีให้ปิด" else {
+            if (next == null) tr("Nothing to turn off", "ไม่มีให้ปิด") else {
                 Settings.Secure.putString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next)
                 if (next.isEmpty()) Settings.Secure.putInt(c.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
                 null
@@ -101,9 +101,9 @@ object ServiceMode {
         val c = ctx.applicationContext
         val snap = Snapshot.fromJson(Prefs.serviceSnapshot(c))
         Prefs.setServiceMode(c, false)
-        if (snap == null) return "ไม่มีค่าที่บันทึกไว้ เปิดสวิตช์เองได้"
+        if (snap == null) return tr("No saved values, turn the switches on yourself", "ไม่มีค่าที่บันทึกไว้ เปิดสวิตช์เองได้")
         val out = mutableListOf<String>()
-        step(out, "คืนสวิตช์ของ C5 App") {
+        step(out, tr("Restore C5 App switches", "คืนสวิตช์ของ C5 App")) {
             Prefs.setGaugeMap(c, snap.gaugeMap); Prefs.setGaugeMapAlways(c, snap.gaugeMapAlways); Prefs.setTbt(c, snap.tbt)
             Prefs.setDmsAuto(c, snap.dmsAuto); Prefs.setBubble(c, snap.bubble); Prefs.setAutoLaunch(c, snap.autoLaunch)
             Prefs.setEvStations(c, snap.evStations)
@@ -117,10 +117,10 @@ object ServiceMode {
             if (snap.mapsHidden) DeviceOwner.setMapsHidden(c, true, "service")
             null
         }
-        step(out, "เปิดหน้าต่างลอย") { Freeform.enable(c) }
-        step(out, "เปิด Accessibility") {
+        step(out, tr("Turn on floating windows", "เปิดหน้าต่างลอย")) { Freeform.enable(c) }
+        step(out, tr("Turn on Accessibility", "เปิด Accessibility")) {
             val next = Telemetry.withService(Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))
-            if (next == null) "เปิดอยู่แล้ว" else {
+            if (next == null) tr("Already on", "เปิดอยู่แล้ว") else {
                 Settings.Secure.putString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next)
                 Settings.Secure.putInt(c.contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
                 null

@@ -10,12 +10,12 @@ internal class MainCarIconDialog(private val a: MainActivity) {
         with(a) {
             val d = AlertDialog.Builder(this).create()
             val body = dialogPanel {}
-            fun save(msg: String) { update(); setStatus("ไอคอนรถบนแผนที่: $msg") }
+            fun save(msg: String) { update(); setStatus(tr("Car icon on map: $msg", "ไอคอนรถบนแผนที่: $msg")) }
             fun render() {
                 body.removeAllViews()
                 val icon = Prefs.carIcon(this); val color = Prefs.carColor(this)
                 body.addView(line {
-                    addView(Ui.text(context, "ไอคอนรถบนแผนที่", 40f, p.ink, bold = true), lp(0, -2, 1f))
+                    addView(Ui.text(context, tr("Car icon on map", "ไอคอนรถบนแผนที่"), 40f, p.ink, bold = true), lp(0, -2, 1f))
                     addView(Ui.text(context, "${CarIcon.NAMES[icon]} · ${CarIcon.COLOR_NAMES[color]}", 26f, p.muted))
                 })
                 CarIcon.IDS.chunked(4).forEachIndexed { r, ids ->
@@ -42,7 +42,7 @@ internal class MainCarIconDialog(private val a: MainActivity) {
                 }, lp(-1, 60, top = 14))
                 body.addView(line {
                     addView(Ui.text(context, CarIcon.COLORS.keys.joinToString("  ") { CarIcon.COLOR_NAMES.getValue(it) }, 22f, p.muted), lp(0, -2, 1f))
-                    addView(dialogButton(d, "เสร็จ", true) {}, lp(220, 84))
+                    addView(dialogButton(d, tr("Done", "เสร็จ"), true) {}, lp(220, 84))
                 }, lp(-1, 84, top = 16))
             }
             render()

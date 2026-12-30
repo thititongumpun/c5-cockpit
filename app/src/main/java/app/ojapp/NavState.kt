@@ -8,7 +8,7 @@ object NavState {
     /** One immutable snapshot so the main thread never sees a half-updated state; Icon (not Drawable) is safe to pass across threads. */
     data class Snap(val key: String? = null, val title: String? = null, val text: String? = null, val sub: String? = null, val arrow: Icon? = null, val iconHash: String? = null, val reroutedAt: Long = 0) {
         val active get() = key != null
-        val rerouting get() = listOf(title, text, sub).any { it?.startsWith(TurnText.REROUTING) == true }
+        val rerouting get() = listOf(title, text, sub).any(TurnText::isRerouting)
     }
 
     @Volatile var current = Snap()

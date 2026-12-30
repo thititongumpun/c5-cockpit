@@ -10,7 +10,7 @@ import android.widget.TextView
 
 internal fun MainActivity.gestureSummary(): String {
     val n = Prefs.gestureMap(this).count { it.value != GestureActions.Action.NONE }
-    return if (n == 0) "ไม่ได้ตั้ง" else "ตั้งไว้ $n ท่า"
+    return if (n == 0) tr("Not set", "ไม่ได้ตั้ง") else tr("Gestures set: $n", "ตั้งไว้ $n ท่า")
 }
 
 /** #47: 12 gestures as a grid (columns 2 / 3 / 4 fingers, rows ← → ↓ ↑), house dialog style; a tile picks its action. */
@@ -43,17 +43,17 @@ internal fun MainActivity.pickGestures() {
     val grid = line {
         gravity = Gravity.TOP
         for (f in 2..4) addView(col {
-            addView(Ui.text(context, "$f นิ้ว", 24f, p.muted, bold = true).apply { gravity = Gravity.CENTER }, lp(-1, 34))
+            addView(Ui.text(context, tr("$f fingers", "$f นิ้ว"), 24f, p.muted, bold = true).apply { gravity = Gravity.CENTER }, lp(-1, 34))
             for (dir in 0..3) addView(tile(f * 100 + dir), lp(-1, 72, top = 8))
         }, lp(0, -2, 1f, left = if (f == 2) 0 else 14))
     }
     d.setView(dialogPanel(side = 36, top = 26) {
-        addView(dialogHeader("ท่าปัด", "แตะช่องเพื่อเลือกคำสั่ง", p.muted,
-            smallButton("ล้างทั้งหมด", false) {
+        addView(dialogHeader(tr("Swipe gestures", "ท่าปัด"), tr("Tap a box to pick an action", "แตะช่องเพื่อเลือกคำสั่ง"), p.muted,
+            smallButton(tr("Clear all", "ล้างทั้งหมด"), false) {
                 Prefs.setGestureMap(this@pickGestures, GestureActions.parse(null)); refreshers.forEach { it() }; update()
-                setStatus("ท่าปัด: ล้างทั้งหมดแล้ว")
+                setStatus(tr("Swipe gestures: all cleared", "ท่าปัด: ล้างทั้งหมดแล้ว"))
             },
-            smallButton("เสร็จ", true) { d.dismiss() }))
+            smallButton(tr("Done", "เสร็จ"), true) { d.dismiss() }))
         addView(android.widget.ScrollView(context).apply { addView(grid) }, lp(-1, -2, top = 10))
     })
     refreshers.forEach { it() }
@@ -66,7 +66,7 @@ internal fun MainActivity.pickGestureAction(code: Int, onPicked: () -> Unit) {
     val actions = GestureActions.pickable(Edition.actions(), Prefs.dmsSeen(this))
     val grid = col {
         for (row in actions.chunked(4)) addView(line {
-            for ((k, a) in row.withIndex()) addView(Ui.text(context, GestureActions.shortLabel(a).let { if (a == GestureActions.Action.NONE) "ไม่ทำอะไร" else it }, 26f,
+            for ((k, a) in row.withIndex()) addView(Ui.text(context, GestureActions.shortLabel(a).let { if (a == GestureActions.Action.NONE) tr("Do nothing", "ไม่ทำอะไร") else it }, 26f,
                 if (a == cur) p.onInk else p.ink, bold = true).apply {
                 gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 background = if (a == cur) Ui.box(p.on, dp(18)) else Ui.box(p.track, dp(18))
@@ -82,8 +82,8 @@ internal fun MainActivity.pickGestureAction(code: Int, onPicked: () -> Unit) {
     }
     val warn = GestureActions.warning(code)
     d.setView(dialogPanel(side = 36, top = 26) {
-        addView(dialogHeader(GestureActions.gestureLabel(code), warn ?: "เลือกคำสั่งของท่านี้", if (warn != null) p.warnInk else p.muted,
-            smallButton("ยกเลิก", false) { d.dismiss() }))
+        addView(dialogHeader(GestureActions.gestureLabel(code), warn ?: tr("Pick an action for this gesture", "เลือกคำสั่งของท่านี้"), if (warn != null) p.warnInk else p.muted,
+            smallButton(tr("Cancel", "ยกเลิก"), false) { d.dismiss() }))
         addView(android.widget.ScrollView(context).apply { addView(grid) }, lp(-1, 360, top = 6))
     })
     showTop(d, 1320)
@@ -111,7 +111,7 @@ internal fun MainActivity.editFreeformSize() {
     fun place() {
         win.layoutParams = android.widget.FrameLayout.LayoutParams(((r[2] - r[0]) * scale).toInt(), ((r[3] - r[1]) * scale).toInt())
             .apply { leftMargin = (r[0] * scale).toInt(); topMargin = (r[1] * scale).toInt() }
-        label.text = "${r[2] - r[0]} × ${r[3] - r[1]}  ·  ลากกล่องเพื่อย้าย ลากจุดที่มุมไหนก็ได้เพื่อปรับขนาด"
+        label.text = tr("${r[2] - r[0]} × ${r[3] - r[1]}  ·  Drag the box to move it, drag any corner dot to resize", "${r[2] - r[0]} × ${r[3] - r[1]}  ·  ลากกล่องเพื่อย้าย ลากจุดที่มุมไหนก็ได้เพื่อปรับขนาด")
     }
     // one drag helper: move = true moves the box, false resizes it from the corner given by left/top
     fun drag(v: View, move: Boolean, left: Boolean = false, top: Boolean = false) {
@@ -132,10 +132,10 @@ internal fun MainActivity.editFreeformSize() {
     }
     drag(win, true); corners.forEach { (dot, left, top) -> drag(dot, false, left, top) }; place()
     val body = col { setPadding(dp(24), dp(12), dp(24), 0); addView(area, lp(860, (sh * scale / resources.displayMetrics.density).toInt())); addView(label, lp(-1, -2, top = 10)) }
-    val dlg = AlertDialog.Builder(this, LIGHT_DIALOG).setTitle("ขนาดหน้าต่างลอย").setView(body)
-        .setPositiveButton("บันทึก") { _, _ -> Prefs.setFreeformRect(this, r); setStatus("หน้าต่างลอย: ${r[2] - r[0]}×${r[3] - r[1]}") }
-        .setNeutralButton("รีเซ็ต") { _, _ -> Prefs.setFreeformRect(this, null); setStatus("หน้าต่างลอย: ขนาดเริ่มต้น") }
-        .setNegativeButton("ยกเลิก", null).create()
+    val dlg = AlertDialog.Builder(this, LIGHT_DIALOG).setTitle(tr("Floating window size", "ขนาดหน้าต่างลอย")).setView(body)
+        .setPositiveButton(tr("Save", "บันทึก")) { _, _ -> Prefs.setFreeformRect(this, r); setStatus(tr("Floating window: ${r[2] - r[0]}×${r[3] - r[1]}", "หน้าต่างลอย: ${r[2] - r[0]}×${r[3] - r[1]}")) }
+        .setNeutralButton(tr("Reset", "รีเซ็ต")) { _, _ -> Prefs.setFreeformRect(this, null); setStatus(tr("Floating window: default size", "หน้าต่างลอย: ขนาดเริ่มต้น")) }
+        .setNegativeButton(tr("Cancel", "ยกเลิก"), null).create()
     dlg.show()
     dlg.window?.setLayout(dp(960), -2)
 }
@@ -161,7 +161,8 @@ internal fun MainActivity.editSplit() {
     fun place() {
         left.layoutParams = LinearLayout.LayoutParams((x * scale).toInt(), -1); right.layoutParams = LinearLayout.LayoutParams(0, -1, 1f)
         left.text = "$x px"; right.text = "${sw - x} px"
-        pickL.text = "ซ้าย: ${apps[0]?.let(::appLabel) ?: "เลือกแอป"}"; pickR.text = "ขวา: ${apps[1]?.let(::appLabel) ?: "เลือกแอป"}"
+        pickL.text = tr("Left: ${apps[0]?.let(::appLabel) ?: "pick an app"}", "ซ้าย: ${apps[0]?.let(::appLabel) ?: "เลือกแอป"}")
+        pickR.text = tr("Right: ${apps[1]?.let(::appLabel) ?: "pick an app"}", "ขวา: ${apps[1]?.let(::appLabel) ?: "เลือกแอป"}")
     }
     area.setOnTouchListener { _, e ->
         val raw = (e.x / scale).toInt()
@@ -171,49 +172,49 @@ internal fun MainActivity.editSplit() {
         }
         true
     }
-    chip(pickL) { pickApp("แบ่งจอ: แอปด้านซ้าย") { apps[0] = it; place() } }
-    chip(pickR) { pickApp("แบ่งจอ: แอปด้านขวา") { apps[1] = it; place() } }
-    val swap = chip(TextView(this).apply { text = "⇄ สลับ" }) { val t = apps[0]; apps[0] = apps[1]; apps[1] = t; place() }
-    val half = chip(TextView(this).apply { text = "ครึ่ง-ครึ่ง" }) { x = sw / 2; place() }
+    chip(pickL) { pickApp(tr("Split screen: left app", "แบ่งจอ: แอปด้านซ้าย")) { apps[0] = it; place() } }
+    chip(pickR) { pickApp(tr("Split screen: right app", "แบ่งจอ: แอปด้านขวา")) { apps[1] = it; place() } }
+    val swap = chip(TextView(this).apply { text = tr("⇄ Swap", "⇄ สลับ") }) { val t = apps[0]; apps[0] = apps[1]; apps[1] = t; place() }
+    val half = chip(TextView(this).apply { text = tr("50 / 50", "ครึ่ง-ครึ่ง") }) { x = sw / 2; place() }
     place()
     val body = col {
         setPadding(dp(24), dp(12), dp(24), 0)
         addView(line { addView(pickL, lp(0, 64, 1f)); addView(swap, lp(150, 64, left = 8)); addView(half, lp(190, 64, left = 8)); addView(pickR, lp(0, 64, 1f, left = 8)) }, lp(-1, -2))
         addView(area, lp(860, (sh * scale / resources.displayMetrics.density).toInt(), top = 10))
-        addView(TextView(this@editSplit).apply { textSize = 22f; gravity = Gravity.CENTER; text = "ลากบนภาพจอเพื่อเลื่อนเส้นแบ่ง" }, lp(-1, -2, top = 8))
+        addView(TextView(this@editSplit).apply { textSize = 22f; gravity = Gravity.CENTER; text = tr("Drag on the picture to move the divider", "ลากบนภาพจอเพื่อเลื่อนเส้นแบ่ง") }, lp(-1, -2, top = 8))
     }
     fun save(): List<String>? {
         Prefs.setSplitX(this, x)
         val pair = listOfNotNull(apps[0], apps[1])
         return if (pair.size == 2 && pair[0] != pair[1]) pair.also { Prefs.setSplitApps(this, it) } else null
     }
-    val dlg = AlertDialog.Builder(this, LIGHT_DIALOG).setTitle("แบ่งจอ").setView(body)
-        .setPositiveButton("เปิดแบ่งจอ") { _, _ -> setStatus(save()?.let { Freeform.launchSplit(this, it[0], it[1]) } ?: "แบ่งจอ: เลือก 2 แอปที่ต่างกันก่อน") }
-        .setNeutralButton("บันทึก") { _, _ -> setStatus(if (save() != null) "แบ่งจอ: บันทึกแล้ว" else "แบ่งจอ: บันทึกเส้นแบ่งแล้ว (ยังเลือกแอปไม่ครบ)") }
-        .setNegativeButton("ยกเลิก", null).create()
+    val dlg = AlertDialog.Builder(this, LIGHT_DIALOG).setTitle(tr("Split screen", "แบ่งจอ")).setView(body)
+        .setPositiveButton(tr("Open split", "เปิดแบ่งจอ")) { _, _ -> setStatus(save()?.let { Freeform.launchSplit(this, it[0], it[1]) } ?: tr("Split screen: pick 2 different apps first", "แบ่งจอ: เลือก 2 แอปที่ต่างกันก่อน")) }
+        .setNeutralButton(tr("Save", "บันทึก")) { _, _ -> setStatus(if (save() != null) tr("Split screen: saved", "แบ่งจอ: บันทึกแล้ว") else tr("Split screen: divider saved (both apps not picked yet)", "แบ่งจอ: บันทึกเส้นแบ่งแล้ว (ยังเลือกแอปไม่ครบ)")) }
+        .setNegativeButton(tr("Cancel", "ยกเลิก"), null).create()
     dlg.show()
     dlg.window?.setLayout(dp(960), -2)
 }
 
 /** #21: open apps (from `dumpsys activity recents`, else every launchable app); a tap soft-closes one and the banner says what happened. */
 internal fun MainActivity.closeApps() {
-    setStatus("ปิดแอป: กำลังอ่านรายการ…")
+    setStatus(tr("Close apps: reading the list…", "ปิดแอป: กำลังอ่านรายการ…"))
     Thread {
         val apps = AppCloser.list(this)
         handler.post {
             if (isFinishing || isDestroyed) return@post
-            if (apps.isEmpty()) { setStatus("ปิดแอป: ไม่พบข้อมูลแอปที่เปิดอยู่"); return@post }
+            if (apps.isEmpty()) { setStatus(tr("Close apps: open apps not found", "ปิดแอป: ไม่พบข้อมูลแอปที่เปิดอยู่")); return@post }
             val list = col { setPadding(dp(24), dp(12), dp(24), dp(12)) }
-            val dlg = AlertDialog.Builder(this).setTitle("ปิดแอป: แตะแอปที่จะปิด")
+            val dlg = AlertDialog.Builder(this).setTitle(tr("Close apps: tap one to close", "ปิดแอป: แตะแอปที่จะปิด"))
                 .setView(android.widget.ScrollView(this).apply { addView(list) })
-                .setNegativeButton("ยกเลิก", null).create()
+                .setNegativeButton(tr("Cancel", "ยกเลิก"), null).create()
             for ((pkg, label) in apps) {
                 list.addView(line {
                     minimumHeight = dp(64)
                     isClickable = true
                     setBackgroundResource(android.util.TypedValue().also { theme.resolveAttribute(android.R.attr.selectableItemBackground, it, true) }.resourceId)
                     setOnClickListener {
-                        dlg.dismiss(); setStatus("กำลังปิด ${appLabel(pkg)}…")
+                        dlg.dismiss(); setStatus(tr("Closing ${appLabel(pkg)}…", "กำลังปิด ${appLabel(pkg)}…"))
                         AppCloser.close(this@closeApps, pkg, appLabel(pkg)) { if (!isFinishing && !isDestroyed) setStatus(it) }
                     }
                     addView(appIconView(pkg), lp(48, 48))
@@ -221,7 +222,7 @@ internal fun MainActivity.closeApps() {
                 }, lp(-1, -2, top = 4))
             }
             dlg.show()
-            setStatus("ปิดแอป: ${apps.size} แอป")
+            setStatus(tr("Close apps: ${apps.size} found", "ปิดแอป: ${apps.size} แอป"))
         }
     }.start()
 }

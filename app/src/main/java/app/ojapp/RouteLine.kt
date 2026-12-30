@@ -128,7 +128,7 @@ object RouteLine {
     const val IMPACT_WAIT_MS = 90_000L        // nothing settled by then: forget that reroute
 
     /** "450 ม." / "1.8 กม.": metres rounded to 50 so the text changes rarely; null below 25 m (never "0 ม."). */
-    fun distText(m: Int): String? { if (m < 25) return null; val q = (m + 25) / 50 * 50; return if (q >= 1000) "%.1f กม.".format(Locale.US, q / 1000.0) else "$q ม." }
+    fun distText(m: Int): String? { if (m < 25) return null; val q = (m + 25) / 50 * 50; return if (q >= 1000) tr("${"%.1f".format(Locale.US, q / 1000.0)} km", "${"%.1f".format(Locale.US, q / 1000.0)} กม.") else tr("$q m", "$q ม.") }
 
     /** A jam left at its end [outM] metres along the line is not entered again before [JAM_REENTER_M] past it (NaN = none left yet). */
     fun jamBlocked(outM: Double, alongM: Double) = alongM < outM + JAM_REENTER_M
@@ -155,7 +155,7 @@ object RouteLine {
     fun impactText(dMin: Int, dPct: Int?): String? {
         if (abs(dMin) < 2 && abs(dPct ?: 0) < 1) return null
         fun s(v: Int) = if (v < 0) "−${-v}" else if (v > 0) "+$v" else "±0"
-        return "เส้นทางใหม่ " + listOfNotNull(if (dMin != 0) "${s(dMin)} นาที" else null, dPct?.takeIf { it != 0 }?.let { "${s(it)}% แบต" }).joinToString(" · ")
+        return tr("New route ", "เส้นทางใหม่ ") + listOfNotNull(if (dMin != 0) tr("${s(dMin)} min", "${s(dMin)} นาที") else null, dPct?.takeIf { it != 0 }?.let { tr("${s(it)}% battery", "${s(it)}% แบต") }).joinToString(" · ")
     }
 
     /**
@@ -471,7 +471,7 @@ object RouteLine {
     /** The arrival frame: no title, the destination's name as text, at most 150 m left (car logs 2026-11-21…25). Else null. */
     fun arrivalLabel(s: NavState.Snap): String? {
         val t = s.text?.trim().orEmpty()
-        if (!s.active || !s.title.isNullOrBlank() || t.isEmpty() || t.startsWith(TurnText.REROUTING) || TurnText.road(t) != t) return null
+        if (!s.active || !s.title.isNullOrBlank() || t.isEmpty() || TurnText.isRerouting(t) || TurnText.road(t) != t) return null
         return t.takeIf { (TurnText.parseSub(s.sub)?.second ?: Int.MAX_VALUE) <= ARRIVE_M }
     }
 
@@ -743,7 +743,7 @@ object RouteLine {
         private fun setPreview(n: Triple<Int, Int, Int>?) {
             val key = n?.let { "$routeId|${it.first}" }
             previewM = countDown(previewKey, previewM, key, n?.third); previewKey = key
-            limitNext = n?.let { l -> previewM?.let(::distText)?.let { "ลดเหลือ ${l.second} ใน $it" } }
+            limitNext = n?.let { l -> previewM?.let(::distText)?.let { tr("Limit ${l.second} in $it", "ลดเหลือ ${l.second} ใน $it") } }
             if (n == null || !previewLogged.add(key!!)) return
             log(linkedMapOf("what" to "limit_preview", "kmh" to n.second, "m" to n.third))
         }
@@ -764,7 +764,7 @@ object RouteLine {
         private val reroute = Reroute()
         private var impact: String? = null; private var impactAt = 0L
         /** The line under the car: the reroute impact for [IMPACT_SHOW_MS], else the jam countdown; null = none. */
-        val glance get() = impact?.takeIf { clock - impactAt < IMPACT_SHOW_MS } ?: jamM?.let(::distText)?.let { "รถติดอีก $it" }
+        val glance get() = impact?.takeIf { clock - impactAt < IMPACT_SHOW_MS } ?: jamM?.let(::distText)?.let { tr("Traffic for $it more", "รถติดอีก $it") }
         /** Milliseconds the impact message has left (0 = the glance is not it): the page hides it by itself then, even with no new fix. */
         val glanceMs get() = if (impact != null && clock - impactAt < IMPACT_SHOW_MS) (IMPACT_SHOW_MS - (clock - impactAt)).toInt() else 0
         private fun onImpact(i: Reroute.Impact, lat: Double, lon: Double, navText: String?, now: Long) {

@@ -112,13 +112,13 @@ object HvacControl {
     /** [value] = the raw level now in force: the written target, or at a limit the value read. Fan 1..10, temp raw 0..16 = 15..31 °C. */
     fun hud(action: GestureActions.Action, value: Int, atLimit: Boolean): Hud {
         val up = action in setOf(GestureActions.Action.FAN_UP, GestureActions.Action.TEMP_DRV_UP, GestureActions.Action.TEMP_PASS_UP)
-        val limit = if (!atLimit) "" else if (up) " · สูงสุด" else " · ต่ำสุด"
+        val limit = if (!atLimit) "" else if (up) tr(" · max", " · สูงสุด") else tr(" · min", " · ต่ำสุด")
         return when (action) {
             GestureActions.Action.FAN_UP, GestureActions.Action.FAN_DOWN ->
-                if (value !in 0..10) Hud("พัดลม: ค่า $value") else Hud(if (value == 0) "พัดลม ปิด" else "พัดลม $value / 10$limit", value, 10)
+                if (value !in 0..10) Hud(tr("Fan: value $value", "พัดลม: ค่า $value")) else Hud(if (value == 0) tr("Fan off", "พัดลม ปิด") else tr("Fan $value / 10$limit", "พัดลม $value / 10$limit"), value, 10)
             GestureActions.Action.TEMP_DRV_UP, GestureActions.Action.TEMP_DRV_DOWN, GestureActions.Action.TEMP_PASS_UP, GestureActions.Action.TEMP_PASS_DOWN -> {
-                val who = if (action == GestureActions.Action.TEMP_DRV_UP || action == GestureActions.Action.TEMP_DRV_DOWN) "คนขับ" else "ผู้โดยสาร"
-                if (value !in 0..16) Hud("$who: ค่า $value") else Hud("$who ${value + 15}°C$limit", value, 16)
+                val who = if (action == GestureActions.Action.TEMP_DRV_UP || action == GestureActions.Action.TEMP_DRV_DOWN) tr("Driver", "คนขับ") else tr("Passenger", "ผู้โดยสาร")
+                if (value !in 0..16) Hud(tr("$who: value $value", "$who: ค่า $value")) else Hud("$who ${value + 15}°C$limit", value, 16)
             }
             else -> Hud(formatDone(action, value))
         }
@@ -126,10 +126,10 @@ object HvacControl {
 
     /** HUD text for an action that changed nothing (the `onDone` status texts). */
     fun hudStatus(msg: String): String = when {
-        "busy" in msg -> "แอร์: รอสักครู่"
-        "not READY" in msg -> "แอร์: รถยังไม่ READY"
-        "defrost" in msg -> "แอร์: ไล่ฝ้าเปิดอยู่ ไม่เปลี่ยน"
-        else -> "แอร์: ไม่สำเร็จ"
+        "busy" in msg -> tr("Climate: please wait", "แอร์: รอสักครู่")
+        "not READY" in msg -> tr("Climate: car is not READY", "แอร์: รถยังไม่ READY")
+        "defrost" in msg -> tr("Climate: defroster is on, no change", "แอร์: ไล่ฝ้าเปิดอยู่ ไม่เปลี่ยน")
+        else -> tr("Climate: failed", "แอร์: ไม่สำเร็จ")
     }
 
     private data class Spec(
@@ -354,9 +354,9 @@ object HvacControl {
         GestureActions.Action.TEMP_DRV_UP, GestureActions.Action.TEMP_DRV_DOWN,
         GestureActions.Action.TEMP_PASS_UP, GestureActions.Action.TEMP_PASS_DOWN -> "${action.label} → ${target + 15}°C"
         GestureActions.Action.FAN_UP, GestureActions.Action.FAN_DOWN -> "${action.label} → $target"
-        GestureActions.Action.RECIRC_TOGGLE -> if (target == 1) "แอร์: อากาศภายใน" else "แอร์: อากาศภายนอก"
-        GestureActions.Action.AC_TOGGLE -> if (target == 1) "แอร์: A/C เปิด" else "แอร์: A/C ปิด"
-        GestureActions.Action.AUTO_TOGGLE -> if (target == 1) "แอร์: Auto เปิด" else "แอร์: Auto ปิด"
+        GestureActions.Action.RECIRC_TOGGLE -> if (target == 1) tr("Climate: inside air", "แอร์: อากาศภายใน") else tr("Climate: outside air", "แอร์: อากาศภายนอก")
+        GestureActions.Action.AC_TOGGLE -> if (target == 1) tr("Climate: A/C on", "แอร์: A/C เปิด") else tr("Climate: A/C off", "แอร์: A/C ปิด")
+        GestureActions.Action.AUTO_TOGGLE -> if (target == 1) tr("Climate: Auto on", "แอร์: Auto เปิด") else tr("Climate: Auto off", "แอร์: Auto ปิด")
         else -> action.label
     }
 

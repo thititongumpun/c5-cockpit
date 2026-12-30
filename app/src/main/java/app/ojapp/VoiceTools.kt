@@ -287,8 +287,8 @@ object VoiceTools {
             is Cmd.Navigate -> {
                 val to = cmd.to
                 if (to == null) {
-                    val home = Prefs.home(c) ?: return done("ยังไม่ได้ตั้งตำแหน่งบ้านใน C5 App")
-                    done(nav(c, home, "บ้าน", cmd.noTolls) { RouteLine.setDest(c, home, "home", cmd.noTolls) })
+                    val home = Prefs.home(c) ?: return done(tr("Cannot navigate: set the home location in C5 App first", "ยังไม่ได้ตั้งตำแหน่งบ้านใน C5 App"))
+                    done(nav(c, home, tr("Home", "บ้าน"), cmd.noTolls) { RouteLine.setDest(c, home, "home", cmd.noTolls) })
                 } else {
                     // The list was just read out: this name is the answer to "which one?", so it is matched to the list, never geocoded (car 2026-12-05: a misheard name -> another province)
                     val asked = lastPlaces.takeIf { System.currentTimeMillis() - placesAskAt < PLACE_ASK_MS }
@@ -385,16 +385,16 @@ object VoiceTools {
                 val mc = try {
                     c.getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(c, NotifProbeService::class.java)).firstOrNull()
                 } catch (_: Throwable) { null } // notification access off
-                val t = mc?.transportControls ?: return done("ไม่มีเพลงหรือวิดีโอที่เปิดอยู่")
+                val t = mc?.transportControls ?: return done(tr("No music or video is open", "ไม่มีเพลงหรือวิดีโอที่เปิดอยู่"))
                 when (cmd.action) { "play" -> t.play(); "pause" -> t.pause(); "next" -> t.skipToNext(); else -> t.skipToPrevious() }
-                done(when (cmd.action) { "play" -> "เล่นต่อแล้ว"; "pause" -> "หยุดเพลงแล้ว"; "next" -> "เพลงถัดไป"; else -> "เพลงก่อนหน้า" })
+                done(when (cmd.action) { "play" -> tr("Playback resumed", "เล่นต่อแล้ว"); "pause" -> tr("Playback paused", "หยุดเพลงแล้ว"); "next" -> tr("Next track", "เพลงถัดไป"); else -> tr("Previous track", "เพลงก่อนหน้า") })
             }
             is Cmd.GaugeMap -> {
                 if (cmd.on && c.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED)
-                    return done("ต้องเปิดสิทธิ์ตำแหน่งในหน้า C5 App ก่อน")
+                    return done(tr("Allow location on the C5 App page first", "ต้องเปิดสิทธิ์ตำแหน่งในหน้า C5 App ก่อน"))
                 if (cmd.on) Prefs.setGaugeMap(c, true)
                 Prefs.setGaugeMapAlways(c, cmd.on); NavBridge.poke()
-                done(if (cmd.on) "เปิดแผนที่หน้าปัดแล้ว" else "ปิดแผนที่หน้าปัดแล้ว (ยังขึ้นตอนนำทาง)")
+                done(if (cmd.on) tr("Cluster map on", "เปิดแผนที่หน้าปัดแล้ว") else tr("Cluster map off (still shows while navigating)", "ปิดแผนที่หน้าปัดแล้ว (ยังขึ้นตอนนำทาง)"))
             }
             is Cmd.EvOnGauge -> {
                 h.removeCallbacks(evTempOff); evTempCtx = null // the user's own choice now
@@ -402,7 +402,7 @@ object VoiceTools {
                 done(if (cmd.on) "เปิดสถานีชาร์จบนหน้าปัดแล้ว" else "ปิดสถานีชาร์จบนหน้าปัดแล้ว")
             }
             Cmd.DmsOff -> CarInfoBus.set(c, CarInfoBus.DMS_MODULE, CarInfoBus.DMS_CMD, intArrayOf(CarInfoBus.DMS_OFF)) { r ->
-                DmsAuto.log(c, r); done(if (r.startsWith("sent ")) "สั่งปิด DMS แล้ว" else "ปิด DMS ไม่สำเร็จ: $r")
+                DmsAuto.log(c, r); done(if (r.startsWith("sent ")) tr("DMS off command sent", "สั่งปิด DMS แล้ว") else tr("Turning DMS off failed: $r", "ปิด DMS ไม่สำเร็จ: $r"))
             }
         }
     }
@@ -632,7 +632,7 @@ object VoiceTools {
             when {
                 !VoiceAssistant.isRunning() -> done(hud.text) // session ended: no unspoken steps after it (review 2026-11-25)
                 hud.text == HvacControl.hudStatus("busy") && retries < 3 -> h.postDelayed({ steps(c, action, left, retries + 1, done) }, 500)
-                hud.level == null || left <= 1 || "สุด" in hud.text -> done(hud.text)
+                hud.level == null || left <= 1 || tr(" · max", "สุด") in hud.text || tr(" · min", "สุด") in hud.text -> done(hud.text)
                 else -> h.postDelayed({ steps(c, action, left - 1, 0, done) }, STEP_GAP_MS)
             }
         })
@@ -903,7 +903,8 @@ object VoiceTools {
     /** Same link as the launcher's ⌂ ([navUri]) to the installed Maps. */
     private fun nav(c: Context, q: String, label: String, noTolls: Boolean = false, started: () -> Unit): String {
         placesAskAt = 0 // a navigation started: the place list no longer waits for an answer
-        return maps(c, navUri(q, noTolls), "เริ่มนำทางไป $label" + if (noTolls) " แบบเลี่ยงทางด่วน" else "", started)
+        val ok = if (noTolls) tr("Navigating to $label, avoiding expressways", "เริ่มนำทางไป $label แบบเลี่ยงทางด่วน") else tr("Navigating to $label", "เริ่มนำทางไป $label")
+        return maps(c, navUri(q, noTolls), ok, started)
     }
 
     /** [q] = "lat,lon" or an encoded name. A point goes through [placeNavUri]; a name has no point, and #111's `avoid=t` (no tollways) has no
@@ -915,12 +916,12 @@ object VoiceTools {
 
     /** Opens [uri] (`google.navigation:`, `geo:` or an https Maps URL) in the installed Maps; `geo:0,0?q=` searches around the map's view, which follows the car. */
     internal fun maps(c: Context, uri: String, ok: String, started: () -> Unit): String {
-        val pkg = LauncherTap.pickMaps(c) ?: return "ไม่พบ Google Maps"
+        val pkg = LauncherTap.pickMaps(c) ?: return tr("Google Maps is not installed", "ไม่พบ Google Maps")
         return try {
             c.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             if (LauncherTap.isNavUri(uri)) LauncherTap.markNav() // #83
             started()
             ok
-        } catch (t: Throwable) { "เปิด Google Maps ไม่สำเร็จ: ${t.javaClass.simpleName}" }
+        } catch (t: Throwable) { tr("Opening Google Maps failed: ${t.javaClass.simpleName}", "เปิด Google Maps ไม่สำเร็จ: ${t.javaClass.simpleName}") }
     }
 }

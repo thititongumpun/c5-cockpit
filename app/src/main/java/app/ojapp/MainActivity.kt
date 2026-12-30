@@ -22,10 +22,12 @@ import androidx.core.app.NotificationManagerCompat
 
 class MainActivity : Activity() {
     internal lateinit var p: Palette
-    internal enum class Tab(val label: String, val icon: Int) {
-        HOME("หน้าหลัก", R.drawable.ic_rail_house), MAP("แผนที่", R.drawable.ic_rail_map), EV("สถานีชาร์จ", R.drawable.ic_rail_plug_zap),
-        TRIPS("ทริป", R.drawable.ic_rail_route), WINDOWS("หน้าต่าง", R.drawable.ic_rail_app_window), CAR("รถ", R.drawable.ic_rail_car_front),
-        SYSTEM("ระบบ", R.drawable.ic_rail_settings)
+    internal enum class Tab(private val text: () -> String, val icon: Int) {
+        HOME({ tr("Home", "หน้าหลัก") }, R.drawable.ic_rail_house), MAP({ tr("Map", "แผนที่") }, R.drawable.ic_rail_map),
+        EV({ "สถานีชาร์จ" }, R.drawable.ic_rail_plug_zap),
+        TRIPS({ tr("Trips", "ทริป") }, R.drawable.ic_rail_route), WINDOWS({ tr("Windows", "หน้าต่าง") }, R.drawable.ic_rail_app_window),
+        CAR({ tr("Car", "รถ") }, R.drawable.ic_rail_car_front), SYSTEM({ tr("System", "ระบบ") }, R.drawable.ic_rail_settings);
+        val label get() = text() // read on every call: follows the system language
     }
     internal var tab = Tab.HOME
     internal val tabViews = mutableMapOf<Tab, View>()
@@ -70,10 +72,10 @@ class MainActivity : Activity() {
         // the car flips uiMode day/night (same test as MapSpikeService, I5); Android recreates the activity on a flip
         val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         p = if (night) Ui.NIGHT else Ui.DAY
-        tabInfo[Tab.HOME] = { (if (Prefs.serviceMode(this)) "โหมดก่อนเข้าศูนย์  ·  " else "") +
-            (if (microgMissing()) "${MicrogCheck.WARN_TEXT} (แตะเพื่อแก้ที่ ระบบ)  ·  " else "") +
-            (if (permsMissing()) "ขาดสิทธิ์ แตะเพื่อไปที่ ระบบ  ·  " else "") +
-            "C5 App ${BuildConfig.VERSION_NAME}  ·  ${Updater.status}  ·  แบต 12V ${Telemetry.v12?.let { "$it V" } ?: "?"}" }
+        tabInfo[Tab.HOME] = { (if (Prefs.serviceMode(this)) tr("Service mode  ·  ", "โหมดก่อนเข้าศูนย์  ·  ") else "") +
+            (if (microgMissing()) tr("${MicrogCheck.WARN_TEXT} (tap to fix in System)  ·  ", "${MicrogCheck.WARN_TEXT} (แตะเพื่อแก้ที่ ระบบ)  ·  ") else "") +
+            (if (permsMissing()) tr("Permissions missing, tap to open System  ·  ", "ขาดสิทธิ์ แตะเพื่อไปที่ ระบบ  ·  ") else "") +
+            tr("C5 App ${BuildConfig.VERSION_NAME}  ·  ${Updater.status}  ·  12V battery ${Telemetry.v12?.let { "$it V" } ?: "?"}", "C5 App ${BuildConfig.VERSION_NAME}  ·  ${Updater.status}  ·  แบต 12V ${Telemetry.v12?.let { "$it V" } ?: "?"}") }
         tabInfo[Tab.MAP] = {
             val locHint = if (Prefs.gaugeMap(this) && (!hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) || !hasPerm(Manifest.permission.ACCESS_BACKGROUND_LOCATION)))
                 "Location: allow all the time for Gauge map (or adb pm grant)" else null
@@ -159,7 +161,7 @@ class MainActivity : Activity() {
     }
 
     internal fun switch(name: String, small: Boolean, state: () -> Boolean?, set: (Boolean) -> Unit): View {
-        val (v, show) = Ui.segmented(this, p, small) { on -> act("$name: ${if (on) "เปิด" else "ปิด"}") { set(on) } }
+        val (v, show) = Ui.segmented(this, p, small) { on -> act("$name: ${if (on) tr("On", "เปิด") else tr("Off", "ปิด")}") { set(on) } }
         refresh += { show(state()) }
         return v
     }
@@ -295,7 +297,7 @@ class MainActivity : Activity() {
     // ---- #26: automatic update check, only while this screen is open and only on Wi-Fi ----
 
     internal fun newer() = Updater.available?.takeIf { it.first.code > BuildConfig.VERSION_CODE }
-    internal fun sizeText(bytes: Long?) = bytes?.let { Updater.mb(it) } ?: "ไม่ทราบขนาด"
+    internal fun sizeText(bytes: Long?) = bytes?.let { Updater.mb(it) } ?: tr("Size unknown", "ไม่ทราบขนาด")
     override fun onDestroy() {
         EvStations.listeners.remove(evListener)
         VoiceAssistant.listeners.remove(voiceListener)

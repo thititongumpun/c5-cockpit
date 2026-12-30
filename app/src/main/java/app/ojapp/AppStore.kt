@@ -27,14 +27,14 @@ object AppStore {
     private val ICON_RE = Regex("^[A-Za-z0-9._-]+\\.(png|webp)$")
     private val DATE_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 
-    /** "2026-11-27" -> "27 พ.ย. 2026" (same form as the map date); null for anything else. Pure. */
+    /** "2026-11-27" -> "27 พ.ย. 2026", or "27 Nov 2026" when not Thai (same form as the map date); null for anything else. Pure. */
     fun thaiDate(iso: String?): String? = iso?.takeIf { DATE_RE.matches(it) }?.let { OfflineMap.thaiDate("thailand-${it.replace("-", "")}-z13.pmtiles") }
 
     /** Store row text while installing (#80): % + MB while downloading, กำลังติดตั้ง… once every byte is in. */
     fun progressText(done: Long, total: Long): String = when {
-        total > 0 && done >= total -> "กำลังติดตั้ง…"
-        total > 0 -> "กำลังโหลด ${done * 100 / total}% · ${Math.round(done / 1e6)}/${Math.round(total / 1e6)} MB"
-        else -> "กำลังโหลด ${Updater.mb(done)}"
+        total > 0 && done >= total -> tr("Installing…", "กำลังติดตั้ง…")
+        total > 0 -> tr("Downloading ${done * 100 / total}% · ${Math.round(done / 1e6)}/${Math.round(total / 1e6)} MB", "กำลังโหลด ${done * 100 / total}% · ${Math.round(done / 1e6)}/${Math.round(total / 1e6)} MB")
+        else -> tr("Downloading ${Updater.mb(done)}", "กำลังโหลด ${Updater.mb(done)}")
     }
 
     /** Entries with a missing / bad field are dropped (the file name goes into a URL, the sha gates the install). */
@@ -112,8 +112,8 @@ object AppStore {
 
     /** Blocking. Download every file + SHA check + one PackageInstaller session; false = SHA mismatch, nothing installed. The result arrives in InstallReceiver. */
     fun installApp(ctx: Context, app: StoreApp, progress: (done: Long, total: Long) -> Unit = { _, _ -> }): Boolean {
-        check(verifiable(app)) { "ข้อมูลตรวจสอบไฟล์ไม่ครบ" }
-        val credential = bearer(ctx) ?: error("เปิดร้าน C5 เพื่อรับสิทธิ์อีกครั้ง")
+        check(verifiable(app)) { tr("File check data is incomplete", "ข้อมูลตรวจสอบไฟล์ไม่ครบ") }
+        val credential = bearer(ctx) ?: error(tr("Open the C5 store to get access again", "เปิดร้าน C5 เพื่อรับสิทธิ์อีกครั้ง"))
         val all = listOf(StoreFile(app.file, app.bytes, app.sha256)) + app.splits
         val files = all.map { File(ctx.cacheDir, it.file) }
         val total = app.totalBytes

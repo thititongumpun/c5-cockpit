@@ -26,10 +26,10 @@ object MicrogCheck {
     private val MAPS = listOf("app.morphe.android.apps.maps", "app.morphe.android.apps.maps.automotive")
     /** Manifest meta-data of an app that works with any one of the packages in its value (comma-separated, the preferred one first). */
     const val NEEDS_ANY = "app.ojapp.NEEDS_ANY"
-    const val WARN_TEXT = "microG ไม่มีสิทธิ์ตำแหน่ง: Maps หาเส้นทางไม่ได้"
-    const val HELP_TEXT = "ตรวจสอบตัวเอง → แตะช่องตำแหน่งทุกช่อง → อนุญาตตลอดเวลา"
-    private const val DELETE_BODY = "ลบ microG = บัญชี Google และสิทธิ์ตำแหน่งหาย · Maps/YouTube จะล็อกอินหลุดและหาเส้นทางไม่ได้จนกว่าจะตั้งใหม่หรือเสียบสายให้สิทธิ์ (ปิด YouTube / Maps ก่อน)"
-    const val INSTALLED_TEXT = "microG เปลี่ยนแล้ว: เปิด YouTube / Maps ใหม่"
+    val WARN_TEXT get() = tr("microG has no location permission: Maps cannot find routes", "microG ไม่มีสิทธิ์ตำแหน่ง: Maps หาเส้นทางไม่ได้")
+    val HELP_TEXT get() = tr("Self-Check → tap every location item → Allow all the time", "ตรวจสอบตัวเอง → แตะช่องตำแหน่งทุกช่อง → อนุญาตตลอดเวลา")
+    private val DELETE_BODY get() = tr("Deleting microG removes the Google account and location permission · Maps and YouTube get signed out and cannot find routes until you set it up again or grant permission with the cable (close YouTube / Maps first)", "ลบ microG = บัญชี Google และสิทธิ์ตำแหน่งหาย · Maps/YouTube จะล็อกอินหลุดและหาเส้นทางไม่ได้จนกว่าจะตั้งใหม่หรือเสียบสายให้สิทธิ์ (ปิด YouTube / Maps ก่อน)")
+    val INSTALLED_TEXT get() = tr("microG changed: reopen YouTube / Maps", "microG เปลี่ยนแล้ว: เปิด YouTube / Maps ใหม่")
 
     private const val RED = 0xFFFF5252.toInt()
     private const val GREEN = 0xFF3DDC84.toInt()
@@ -79,12 +79,12 @@ object MicrogCheck {
     /** The microG packages that give the installed Maps apps their location; [PKG] when no Maps names one. */
     fun locationMicrogs(ctx: Context): List<String> = MAPS.flatMap { installedNeed(ctx, it) }.distinct().ifEmpty { listOf(PKG) }
 
-    fun deleteTitle(microg: String) = "ลบ ${label(microg)}?"
+    fun deleteTitle(microg: String) = tr("Delete ${label(microg)}?", "ลบ ${label(microg)}?")
 
     /** Pure. */
     fun deleteBody(microg: String, dependents: List<String>): String =
-        (if (dependents.isEmpty()) "" else "แอปในรถที่ใช้ตัวนี้อยู่: ${dependents.joinToString(", ")}\n\n") +
-            if (microg == PKG8) "ลบ MicroG 8 = บัญชี Google และสิทธิ์ตำแหน่งใน MicroG 8 หาย · YouTube / YouTube Music / Maps Automotive รุ่นที่ใช้ MicroG 8 เปิดไม่ได้จนกว่าจะลงใหม่ (Maps ตัวธรรมดาใช้ MicroG 7 ไม่เกี่ยวกัน)" else DELETE_BODY
+        (if (dependents.isEmpty()) "" else tr("Apps in the car that use it: ${dependents.joinToString(", ")}\n\n", "แอปในรถที่ใช้ตัวนี้อยู่: ${dependents.joinToString(", ")}\n\n")) +
+            if (microg == PKG8) tr("Deleting MicroG 8 removes the Google account and location permission in MicroG 8 · the YouTube / YouTube Music / Maps Automotive versions that use MicroG 8 cannot open until you install it again (normal Maps uses MicroG 7 and is not affected)", "ลบ MicroG 8 = บัญชี Google และสิทธิ์ตำแหน่งใน MicroG 8 หาย · YouTube / YouTube Music / Maps Automotive รุ่นที่ใช้ MicroG 8 เปิดไม่ได้จนกว่าจะลงใหม่ (Maps ตัวธรรมดาใช้ MicroG 7 ไม่เกี่ยวกัน)") else DELETE_BODY
 
     data class Status(val installed: Boolean, val fine: Boolean, val coarse: Boolean, val bg: Boolean, val pkg: String = PKG) {
         /** Both fine and background location are needed so Maps gets GPS while microG runs in the background. */
@@ -156,7 +156,7 @@ object MicrogCheck {
         val cmp = i?.component?.flattenToShortString()
         if (i == null) {
             ProbeLog.post(c, "microg", linkedMapOf("what" to "open", "ok" to false, "error" to "no launch intent"))
-            return "เปิด microG ไม่ได้: ไม่พบหน้าเปิด"
+            return tr("Could not open microG: no launch screen", "เปิด microG ไม่ได้: ไม่พบหน้าเปิด")
         }
         return try {
             ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -164,7 +164,7 @@ object MicrogCheck {
             HELP_TEXT
         } catch (t: Throwable) {
             ProbeLog.post(c, "microg", linkedMapOf("what" to "open", "ok" to false, "component" to cmp, "error" to t.toString()))
-            "เปิด microG ไม่ได้: ${t.message ?: t.javaClass.simpleName}"
+            tr("Could not open microG: ${t.message ?: t.javaClass.simpleName}", "เปิด microG ไม่ได้: ${t.message ?: t.javaClass.simpleName}")
         }
     }
 

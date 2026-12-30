@@ -80,7 +80,7 @@ object Freeform {
      */
     fun launchSplit(ctx: Context, left: String, right: String): String {
         val c = ctx.applicationContext
-        if (left == right) return "แบ่งจอ: ต้องเป็น 2 แอปที่ต่างกัน"
+        if (left == right) return tr("Split screen: pick 2 different apps", "แบ่งจอ: ต้องเป็น 2 แอปที่ต่างกัน")
         val s = c.getSystemService(WindowManager::class.java).maximumWindowMetrics.bounds
         val seam = split(s.width(), s.height() - DOCK_PX, splitX(c)).first[2]
         val (l, r) = split(s.width(), s.height() - DOCK_PX, seam)
@@ -88,7 +88,7 @@ object Freeform {
         pendingRight = null
         SplitHandle.cancel()
         val first = launch(c, left, l, "split-left")
-        if ("failed" in first || "no launch intent" in first) return first
+        if ("failed" in first || "no launch intent" in first) return first.replace("หน้าต่างลอย", tr("Floating window", "หน้าต่างลอย")) // shown to the user; the log keeps the Thai
         val rTask = Runnable {
             pendingRight = null
             val second = launch(c, right, r, "split-right")
@@ -96,7 +96,7 @@ object Freeform {
         }
         pendingRight = rTask
         main.postDelayed(rTask, 1500) // the second start must not race the first
-        return "แบ่งจอ: เปิด 2 แอป (${l[2]} | ${r[2] - r[0]} px)"
+        return tr("Split screen: opened 2 apps (${l[2]} | ${r[2] - r[0]} px)", "แบ่งจอ: เปิด 2 แอป (${l[2]} | ${r[2] - r[0]} px)")
     }
 
     /** Task id of [pkg] in `dumpsys activity recents` ("* Recent #0: Task{1a2b3c #12 … A=10123:com.x …}"). Pure. */

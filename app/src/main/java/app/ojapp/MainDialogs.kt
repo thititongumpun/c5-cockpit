@@ -7,7 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 /** Big yes/no box (delete a trip, clear all). Cancel is the left half, the action the right. */
-internal fun MainActivity.ask(title: String, body: String, yes: String, cancel: String = "ยกเลิก", onCancel: () -> Unit = {}, onYes: () -> Unit) {
+internal fun MainActivity.ask(title: String, body: String, yes: String, cancel: String = tr("Cancel", "ยกเลิก"), onCancel: () -> Unit = {}, onYes: () -> Unit) {
     val d = AlertDialog.Builder(this).create()
     d.setView(dialogPanel(top = 34, bottom = 30) {
         addView(Ui.text(context, title, 40f, p.ink, bold = true))
@@ -54,9 +54,9 @@ internal fun MainActivity.dialogHeader(title: String, sub: String, subColor: Int
     buttons.forEachIndexed { i, b -> addView(b, lp(-2, 60, left = if (i == 0) 0 else 12)) }
 }
 
-internal fun MainActivity.pickAutoLaunchApps() = pickApps("เปิดแอปตอนสตาร์ท (ลำดับที่เลือก = ลำดับเปิด)", "Auto-launch", Prefs.autoLaunchApps(this), Int.MAX_VALUE) { Prefs.setAutoLaunchApps(this, it) }
+internal fun MainActivity.pickAutoLaunchApps() = pickApps(tr("Open apps at start (pick order = open order)", "เปิดแอปตอนสตาร์ท (ลำดับที่เลือก = ลำดับเปิด)"), "Auto-launch", Prefs.autoLaunchApps(this), Int.MAX_VALUE) { Prefs.setAutoLaunchApps(this, it) }
 
-internal fun MainActivity.pickBubbleApps() = pickApps("แอปในวงทางลัด (ไม่เกิน ${Bubble.MAX_APPS})", "Bubble", Prefs.bubbleApps(this), Bubble.MAX_APPS, includeSelf = true, extra = listOfNotNull((Bubble.MIC to "ไมค์ ผู้ช่วยเสียง (แตะเพื่อพูด / หยุด)").takeIf { Edition.shows(OwnerRow.VOICE) }) + GestureActions.pickable(Bubble.pickableActions(), Prefs.dmsSeen(this)).map { Bubble.actionKey(it) to "คำสั่ง: ${it.label}" }) { Prefs.setBubbleApps(this, it) }
+internal fun MainActivity.pickBubbleApps() = pickApps(tr("Shortcut bubble apps (max ${Bubble.MAX_APPS})", "แอปในวงทางลัด (ไม่เกิน ${Bubble.MAX_APPS})"), "Bubble", Prefs.bubbleApps(this), Bubble.MAX_APPS, includeSelf = true, extra = listOfNotNull((Bubble.MIC to "ไมค์ ผู้ช่วยเสียง (แตะเพื่อพูด / หยุด)").takeIf { Edition.shows(OwnerRow.VOICE) }) + GestureActions.pickable(Bubble.pickableActions(), Prefs.dmsSeen(this)).map { Bubble.actionKey(it) to tr("Action: ${it.label}", "คำสั่ง: ${it.label}") }) { Prefs.setBubbleApps(this, it) }
 
 /** #29/#32: lets the user pick launchable apps (at most [max]); check order is the saved order. */
 internal fun MainActivity.pickApps(title: String, tag: String, current: List<String>, max: Int, includeSelf: Boolean = false, extra: List<Pair<String, String>> = emptyList(), save: (List<String>) -> Unit) {
@@ -97,28 +97,28 @@ internal fun MainActivity.pickApps(title: String, tag: String, current: List<Str
     AlertDialog.Builder(this)
         .setTitle(title)
         .setView(scroll)
-        .setPositiveButton("บันทึก") { _, _ ->
+        .setPositiveButton(tr("Save", "บันทึก")) { _, _ ->
             save(picked.toList())
             update()
             setStatus(if (picked.isEmpty()) "$tag: cleared" else "$tag: saved ${picked.size} app(s)")
         }
-        .setNeutralButton("ล้าง") { _, _ ->
+        .setNeutralButton(tr("Clear", "ล้าง")) { _, _ ->
             save(emptyList())
             update()
             setStatus("$tag: cleared")
         }
-        .setNegativeButton("ยกเลิก", null)
+        .setNegativeButton(tr("Cancel", "ยกเลิก"), null)
         .show()
 }
 
 /** Pick one launchable app from a list with icons (split panes). */
 internal fun MainActivity.pickApp(title: String, onPick: (String) -> Unit) {
     val apps = AutoLaunch.queryLaunchableApps(this)
-    if (apps.isEmpty()) { setStatus("หน้าต่างลอย: no launchable apps found"); return }
+    if (apps.isEmpty()) { setStatus(tr("Floating window: no launchable apps found", "หน้าต่างลอย: no launchable apps found")); return }
     val list = col { setPadding(dp(24), dp(12), dp(24), dp(12)) }
     val dlg = AlertDialog.Builder(this).setTitle(title)
         .setView(android.widget.ScrollView(this).apply { addView(list) })
-        .setNegativeButton("ยกเลิก", null).create()
+        .setNegativeButton(tr("Cancel", "ยกเลิก"), null).create()
     for ((pkg, label) in apps) {
         list.addView(line {
             minimumHeight = dp(64)

@@ -142,7 +142,7 @@ object SplitHandle {
         val pill = View(app).apply { background = idlePill }
         val close = Ui.text(app, "✕", 14f, 0xFFFFFFFF.toInt(), bold = true).apply {
             gravity = Gravity.CENTER
-            contentDescription = "ปิดเส้นแบ่งจอ"
+            contentDescription = tr("Close the split divider", "ปิดเส้นแบ่งจอ")
             background = Ui.box(0xCC141A1F.toInt(), Ui.dp(app, 12), Ui.dp(app, 1), 0x80FFFFFF.toInt())
             setOnClickListener { hide("close") }
         }

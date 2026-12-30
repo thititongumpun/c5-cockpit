@@ -18,14 +18,14 @@ internal fun MainActivity.mainView() = screen {
     }
     addView(line {
         addView(col {
-            addView(head("หน้าปัด", 32))
-                addView(row("การ์ดเลี้ยว", { "Cluster card" }, { Prefs.tbt(context) }) { on -> Prefs.setTbt(context, on); NavBridge.poke() }, lp(-1, 0, 1f))
-                addView(row("แผนที่หน้าปัด", { "Gauge map" }, { Prefs.gaugeMap(context) }) { on ->
+            addView(head(tr("Cluster", "หน้าปัด"), 32))
+                addView(row(tr("Turn card", "การ์ดเลี้ยว"), { "Cluster card" }, { Prefs.tbt(context) }) { on -> Prefs.setTbt(context, on); NavBridge.poke() }, lp(-1, 0, 1f))
+                addView(row(tr("Cluster map", "แผนที่หน้าปัด"), { "Gauge map" }, { Prefs.gaugeMap(context) }) { on ->
                     Prefs.setGaugeMap(context, on)
                     if (on) { askedFine = false; askedBg = false; ensureGaugeLocation() }
                     NavBridge.poke()
                 }, lp(-1, 0, 1f))
-                addView(row("แผนที่หน้าปัดตลอด", { "Always on, no nav" }, { Prefs.gaugeMapAlways(context) }) { on ->
+                addView(row(tr("Map always on", "แผนที่หน้าปัดตลอด"), { "Always on, no nav" }, { Prefs.gaugeMapAlways(context) }) { on ->
                     Prefs.setGaugeMapAlways(context, on)
                     if (on) { askedFine = false; askedBg = false; ensureGaugeLocation() }
                     NavBridge.poke()
@@ -34,15 +34,15 @@ internal fun MainActivity.mainView() = screen {
         addView(col {
             // INVISIBLE until the car has shown DMS, so the voice row below keeps its size and place
             fun dmsOnly(v: View) = v.also { refresh += { it.visibility = if (Prefs.dmsSeen(context)) View.VISIBLE else View.INVISIBLE } }
-            addView(dmsOnly(head("DMS กล้องจับตาคนขับ", 32)))
+            addView(dmsOnly(head(tr("DMS driver camera", "DMS กล้องจับตาคนขับ"), 32)))
                 // real state from CarInfoService get/feed and MCU frames; car off or unknown lights neither half, a tap still sends
-                addView(dmsOnly(row("DMS ตอนนี้", { "รถบอกว่า: ${DmsAuto.status}" }, { Ui.dmsSide(DmsAuto.status) }) { on -> dms(if (on) CarInfoBus.DMS_ON else CarInfoBus.DMS_OFF) }), lp(-1, 0, 1f))
-                addView(dmsOnly(row("DMS ปิดเอง", { "DMS auto-off ทุกครั้งที่สตาร์ท" }, { Prefs.dmsAuto(context) }) { on -> DmsAuto.cancelPending(context); Prefs.setDmsAuto(context, on) }), lp(-1, 0, 1f))
+                addView(dmsOnly(row(tr("DMS now", "DMS ตอนนี้"), { tr("Car says: ${DmsAuto.status}", "รถบอกว่า: ${DmsAuto.status}") }, { Ui.dmsSide(DmsAuto.status) }) { on -> dms(if (on) CarInfoBus.DMS_ON else CarInfoBus.DMS_OFF) }), lp(-1, 0, 1f))
+                addView(dmsOnly(row(tr("DMS auto-off", "DMS ปิดเอง"), { tr("Turns DMS off at every start", "DMS auto-off ทุกครั้งที่สตาร์ท") }, { Prefs.dmsAuto(context) }) { on -> DmsAuto.cancelPending(context); Prefs.setDmsAuto(context, on) }), lp(-1, 0, 1f))
             owner(OwnerRow.VOICE) { row("ผู้ช่วยเสียง", { VoiceAssistant.buttonSub() }, { VoiceAssistant.isRunning() }) { on -> if (on != VoiceAssistant.isRunning()) toggleVoice() } }?.let { addView(it, lp(-1, 0, 1f)) }
         }, lp(0, -1, 1f, left = 44))
     }, lp(0, -1, 1f))
     addView(col {
-        addView(button(true, { "เลือก Wi-Fi" }, { "Wi-Fi: choose network (${WifiWatch.saved(context).size} saved)" }) { wifi.pickWifi() }, lp(-1, 0, 1f)) // the car's own Settings has no Wi-Fi picker
-        addView(button(true, { newer()?.let { "ติดตั้ง ${it.first.name}" } ?: "เช็คอัปเดต" }, { newer()?.let { sizeText(it.second) } ?: "Check update" }) { updateFlow.checkUpdate() }, lp(-1, 0, 1f, top = 12))
+        addView(button(true, { tr("Choose Wi-Fi", "เลือก Wi-Fi") }, { tr("${WifiWatch.saved(context).size} saved", "Wi-Fi: choose network (${WifiWatch.saved(context).size} saved)") }) { wifi.pickWifi() }, lp(-1, 0, 1f)) // the car's own Settings has no Wi-Fi picker
+        addView(button(true, { newer()?.let { tr("Install ${it.first.name}", "ติดตั้ง ${it.first.name}") } ?: tr("Check update", "เช็คอัปเดต") }, { newer()?.let { sizeText(it.second) } ?: tr("Get the latest version", "Check update") }) { updateFlow.checkUpdate() }, lp(-1, 0, 1f, top = 12))
     }, lp(400, -1, left = 40))
 }

@@ -36,9 +36,9 @@ object AppCloser {
 
     /** Banner text; the wording decides the banner's mark (Ui.result). Pure. */
     fun report(label: String, alive: Boolean?): String = when (alive) {
-        false -> "ปิด $label แล้ว"
-        true -> "ปิด $label ไม่สำเร็จ: แอปยังทำงานเบื้องหลัง"
-        null -> "ปิด $label แล้ว (รถไม่ให้ตรวจซ้ำ)" // car 2026-11-25: dumpsys activity needs PACKAGE_USAGE_STATS
+        false -> tr("$label closed", "ปิด $label แล้ว")
+        true -> tr("Closing $label failed: it still runs in the background", "ปิด $label ไม่สำเร็จ: แอปยังทำงานเบื้องหลัง")
+        null -> tr("$label closed (the car gives no way to check)", "ปิด $label แล้ว (รถไม่ให้ตรวจซ้ำ)") // car 2026-11-25: dumpsys activity needs PACKAGE_USAGE_STATS
     }
 
     /** Runs `dumpsys <args>` with the DUMP grant; "" without it or on any error. Blocking: call off the main thread. */

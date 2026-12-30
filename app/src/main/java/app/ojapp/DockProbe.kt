@@ -24,7 +24,7 @@ object DockProbe {
         } catch (t: Throwable) { t.toString() }
         if (err == null) sp(c).edit().clear().apply() // on failure the pending undo stays for recover()
         log(c, what, "restore:$why", if (err == null) "ok" else "failed", err)
-        StatusPills.say(if (err == null) "แถบล่างกลับมาแล้ว" else "คืนแถบล่างไม่สำเร็จ: $err", if (err == null) "✓" else "!",
+        StatusPills.say(if (err == null) tr("Dock is back", "แถบล่างกลับมาแล้ว") else tr("Restoring the dock failed: $err", "คืนแถบล่างไม่สำเร็จ: $err"), if (err == null) "✓" else "!",
             if (err == null) 0xFF3DDC84.toInt() else 0xFFFF5252.toInt(), if (err == null) 4000 else 10000)
     }
 

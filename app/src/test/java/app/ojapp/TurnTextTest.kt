@@ -61,6 +61,35 @@ class TurnTextTest {
         assertEquals("วิภาวดีรังสิต", TurnText.cardRoad("ถ. วิภาวดีรังสิต"))
         assertEquals("", TurnText.cardRoad(null))
     }
+    // Google Maps in English: values from the Maps Automotive APK (no-break space before the distance unit)
+    @Test fun englishDistance() {
+        assertEquals(250, TurnText.distanceMeters("250\u00a0m")); assertEquals(1200, TurnText.distanceMeters("1.2\u00a0km"))
+        assertEquals(152, TurnText.distanceMeters("500\u00a0ft")); assertEquals(152, TurnText.distanceMeters("500\u00a0feet"))
+        assertEquals(4506, TurnText.distanceMeters("2.8\u00a0mi")); assertEquals(4506, TurnText.distanceMeters("2.8\u00a0miles"))
+        assertEquals(91, TurnText.distanceMeters("100\u00a0yd")); assertEquals(305, TurnText.distanceMeters("1,000\u00a0ft"))
+        assertEquals(14000, TurnText.distanceMeters("14 km"))
+        assertNull(TurnText.distanceMeters("5 min")); assertNull(TurnText.distanceMeters("5 minutes")); assertNull(TurnText.distanceMeters("toward 5th"))
+    }
+    @Test fun englishSubAndTripLine() {
+        assertEquals(2160 to 14000, TurnText.parseSub("36 min · 14\u00a0km · 5:01 PM ETA"))
+        assertEquals(3900 to 1000, TurnText.parseSub("1 hr 5 min · 1.0\u00a0km · 17:01 ETA"))
+        assertEquals(3900 to 1000, TurnText.parseSub("1h 5m · 1.0\u00a0km"))
+        assertEquals(7260 to 160934, TurnText.parseSub("2 hours 1 minute · 100\u00a0mi"))
+        assertEquals(7200 to 950, TurnText.parseSub("2 hr · 950\u00a0m"))
+        assertNull(TurnText.parseSub("Rerouting..."))
+        assertEquals("14\u00a0km · 5:01 PM", TurnText.tripLine("36 min · 14\u00a0km · 5:01 PM ETA"))
+        assertEquals("14\u00a0km · 5:01\u202fpm", TurnText.tripLine("36 min · 14\u00a0km · 5:01\u202fpm ETA"))
+        assertEquals("14\u00a0km · 17:01", TurnText.tripLine("36 min · 14\u00a0km · 17:01 ETA"))
+    }
+    @Test fun englishRoadAndStates() {
+        assertEquals("Sukhumvit Rd", TurnText.road("toward Sukhumvit Rd")); assertEquals("Sukhumvit Rd", TurnText.cardRoad("towards Sukhumvit Rd"))
+        assertTrue(TurnText.isRerouting("Rerouting...")); assertTrue(TurnText.isRerouting("กำลังกำหนดเส้นทางใหม่..."))
+        assertFalse(TurnText.isRerouting("Sukhumvit Rd")); assertFalse(TurnText.isRerouting(null))
+        assertTrue(TurnText.keepLastFrame(null, "Rerouting...", null, null))
+        assertTrue(TurnText.drivingModeOnly("Driving with Google Maps", null, null))
+        assertFalse(TurnText.drivingModeOnly("1.8\u00a0km", "Phitsanulok Rd", "1 hr 56 min · 90\u00a0km"))
+    }
+
     @Test fun turnType() {
         assertEquals(3, TurnText.turnType("2e2eff3803618dca")); assertEquals(2, TurnText.turnType("7463bb70adf1d002"))
         assertEquals(9, TurnText.turnType("d91883d2e9a090da")); assertEquals(15, TurnText.turnType("4eee84f06d3b9be8"))

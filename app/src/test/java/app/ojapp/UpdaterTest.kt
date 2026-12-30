@@ -107,4 +107,31 @@ class UpdaterTest {
         assertEquals("0.0 MB", Updater.mb(0))
         assertEquals("12.3 MB", Updater.mb(12_345_678))
     }
+
+    private val both = """{"versionCode":5,"versionName":"1.5","apk":"a.apk","sha256":"ab","notes":["ไทย","สอง"],"notesEn":["One","Two"]}"""
+
+    @Test fun englishNotesBesideThai() {
+        val v = Updater.parse(both)!!
+        assertEquals(listOf("ไทย", "สอง"), v.notes)
+        assertEquals(listOf("One", "Two"), v.notesEn)
+        val was = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("th"))
+            assertEquals(v.notes, v.shownNotes)
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            assertEquals(v.notesEn, v.shownNotes)
+            java.util.Locale.setDefault(java.util.Locale("vi"))
+            assertEquals(v.notesEn, v.shownNotes)
+            // an old file, or a version with no English section, still says what is new
+            assertEquals(listOf("ไทย"), Updater.parse("""{"versionCode":5,"versionName":"1.5","apk":"a.apk","sha256":"ab","notes":["ไทย"]}""")!!.shownNotes)
+            assertEquals(listOf("ไทย"), Updater.parse("""{"versionCode":5,"versionName":"1.5","apk":"a.apk","sha256":"ab","notes":["ไทย"],"notesEn":[]}""")!!.shownNotes)
+        } finally { java.util.Locale.setDefault(was) }
+    }
+
+    /** Installed versions read the new file with this regex (copied from the released Updater.parse): it must still find the Thai list. */
+    @Test fun oldAppReadsNewFile() {
+        val notes = Regex("\"notes\"\\s*:\\s*\\[([^\\]]*)]").find(both)?.groupValues?.get(1)
+            ?.let { Regex("\"([^\"]*)\"").findAll(it).map { m -> m.groupValues[1] }.toList() }
+        assertEquals(listOf("ไทย", "สอง"), notes)
+    }
 }

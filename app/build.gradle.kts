@@ -57,6 +57,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
     testOptions { unitTests.isReturnDefaultValues = true }
+    tasks.withType<Test> { systemProperty("user.language", "th") } // the Thai assertions; English tests set Locale themselves
     // Owner-reviewed data and its tests live outside the export (tools/export-allow.txt); the public build gets empty data.
     sourceSets {
         getByName("main").java.srcDir(if (isPublic) "src/publicData/java" else "../owner/main/java")

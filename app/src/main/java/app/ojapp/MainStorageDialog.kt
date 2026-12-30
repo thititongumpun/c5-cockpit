@@ -7,17 +7,18 @@ import android.view.Gravity
 internal class MainStorageDialog(private val a: MainActivity) {
     @Volatile private var readingStorage = false
 
-    var storageNote = "เช็กแอปกินที่"
+    private var note: String? = null
+    val storageNote get() = note ?: tr("See what uses space", "เช็กแอปกินที่")
 
     /** #48: reads `dumpsys diskstats` off the main thread, logs `event:"storage"`, and displays a breakdown dialog. */
     fun inspectStorage() {
         with(a) {
             if (readingStorage) {
-                setStatus("พื้นที่เก็บ: กำลังอ่านข้อมูล…")
+                setStatus(tr("Storage: reading…", "พื้นที่เก็บ: กำลังอ่านข้อมูล…"))
                 return
             }
             readingStorage = true
-            setStatus("พื้นที่เก็บ: กำลังอ่านข้อมูล…")
+            setStatus(tr("Storage: reading…", "พื้นที่เก็บ: กำลังอ่านข้อมูล…"))
             Thread {
                 val res = Storage.read(this)
                 readingStorage = false
@@ -27,12 +28,12 @@ internal class MainStorageDialog(private val a: MainActivity) {
                         is Storage.ReadResult.Error -> setStatus(res.message)
                         is Storage.ReadResult.Ok -> {
                             val r = res.report
-                            storageNote = if (r.freeBytes != null && r.totalBytes != null) {
-                                "ว่าง ${Storage.formatGb(r.freeBytes)} / ${Storage.formatGb(r.totalBytes)}"
+                            note = if (r.freeBytes != null && r.totalBytes != null) {
+                                tr("Free ${Storage.formatGb(r.freeBytes)} / ${Storage.formatGb(r.totalBytes)}", "ว่าง ${Storage.formatGb(r.freeBytes)} / ${Storage.formatGb(r.totalBytes)}")
                             } else {
-                                "top ${minOf(r.packages.size, Storage.TOP_LIMIT)} แอป"
+                                tr("top ${minOf(r.packages.size, Storage.TOP_LIMIT)} apps", "top ${minOf(r.packages.size, Storage.TOP_LIMIT)} แอป")
                             }
-                            setStatus(if (r.freeBytes != null && r.totalBytes != null) "พื้นที่เก็บ: $storageNote" else "พื้นที่เก็บ: อ่านข้อมูลแล้ว")
+                            setStatus(if (r.freeBytes != null && r.totalBytes != null) tr("Storage: $storageNote", "พื้นที่เก็บ: $storageNote") else tr("Storage: data loaded", "พื้นที่เก็บ: อ่านข้อมูลแล้ว"))
                             showStorageDialog(r)
                         }
                     }
@@ -46,18 +47,18 @@ internal class MainStorageDialog(private val a: MainActivity) {
             val d = AlertDialog.Builder(this).create()
             val summary = if (report.freeBytes != null && report.totalBytes != null) {
                 val used = (report.totalBytes - report.freeBytes).coerceAtLeast(0L)
-                "ว่าง ${Storage.formatGb(report.freeBytes)} / ${Storage.formatGb(report.totalBytes)}  ·  ใช้ไป ${Storage.formatGb(used)}"
+                tr("Free ${Storage.formatGb(report.freeBytes)} / ${Storage.formatGb(report.totalBytes)}  ·  used ${Storage.formatGb(used)}", "ว่าง ${Storage.formatGb(report.freeBytes)} / ${Storage.formatGb(report.totalBytes)}  ·  ใช้ไป ${Storage.formatGb(used)}")
             } else {
-                "ไม่พบข้อมูลพื้นที่ว่างรวม"
+                tr("Total free space not found", "ไม่พบข้อมูลพื้นที่ว่างรวม")
             }
             val content = col {
                 val top = report.packages.take(Storage.TOP_LIMIT)
-                addView(Ui.text(context, "แอปที่ใช้พื้นที่มากสุด (${top.size} อันดับ)", 24f, p.muted, bold = true), lp(-1, -2, top = 16))
+                addView(Ui.text(context, tr("Apps using the most space (top ${top.size})", "แอปที่ใช้พื้นที่มากสุด (${top.size} อันดับ)"), 24f, p.muted, bold = true), lp(-1, -2, top = 16))
                 if (top.isEmpty()) {
                     val emptyMsg = if (report.freeBytes != null && report.totalBytes != null) {
-                        "ไม่มีข้อมูลรายแอป (ระบบยังไม่ได้สร้างข้อมูลขนาดแอป)"
+                        tr("No per-app data (the system has not measured app sizes yet)", "ไม่มีข้อมูลรายแอป (ระบบยังไม่ได้สร้างข้อมูลขนาดแอป)")
                     } else {
-                        "ไม่มีข้อมูลรายแอป"
+                        tr("No per-app data", "ไม่มีข้อมูลรายแอป")
                     }
                     addView(Ui.text(context, emptyMsg + (report.note?.let { " ($it)" } ?: ""), 24f, p.muted), lp(-1, -2, top = 8))
                 } else {
@@ -76,13 +77,13 @@ internal class MainStorageDialog(private val a: MainActivity) {
                             addView(col {
                                 gravity = Gravity.END
                                 addView(Ui.text(context, Storage.formatSize(pkg.total), 24f, p.ink, bold = true).apply { gravity = Gravity.END })
-                                addView(Ui.text(context, "ข้อมูล ${Storage.formatSize(pkg.data)} · แคช ${Storage.formatSize(pkg.cache)}", 19f, p.muted).apply { gravity = Gravity.END }, lp(-2, -2, top = 2))
+                                addView(Ui.text(context, tr("Data ${Storage.formatSize(pkg.data)} · cache ${Storage.formatSize(pkg.cache)}", "ข้อมูล ${Storage.formatSize(pkg.data)} · แคช ${Storage.formatSize(pkg.cache)}"), 19f, p.muted).apply { gravity = Gravity.END }, lp(-2, -2, top = 2))
                             }, lp(-2, -2, left = 14))
                         }, lp(-1, -2, top = 8))
                     }
                 }
             }
-            val closeBtn = Ui.text(this, "ปิด", 28f, p.onInk, bold = true).apply {
+            val closeBtn = Ui.text(this, tr("Close", "ปิด"), 28f, p.onInk, bold = true).apply {
                 gravity = Gravity.CENTER; background = Ui.box(p.on, dp(20)); setOnClickListener { d.dismiss() }
             }
             val maxW = minOf(dp(1060), resources.displayMetrics.widthPixels - dp(40))
@@ -91,7 +92,7 @@ internal class MainStorageDialog(private val a: MainActivity) {
                 background = Ui.box(p.dialog, dp(28)); setPadding(dp(28), dp(22), dp(28), dp(22))
                 addView(line {
                     addView(col {
-                        addView(Ui.text(context, "พื้นที่เก็บ", 34f, p.ink, bold = true))
+                        addView(Ui.text(context, tr("Storage", "พื้นที่เก็บ"), 34f, p.ink, bold = true))
                         addView(Ui.text(context, summary, 24f, p.muted), lp(-1, -2, top = 4))
                     }, lp(0, -2, 1f))
                     addView(closeBtn, lp(160, 68, left = 16))

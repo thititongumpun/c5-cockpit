@@ -67,13 +67,13 @@ object GestureCam {
             A.HOME -> guarded { Bubble.goHome(c) }
             A.BACK -> guarded {
                 val ok = LauncherTapService.running?.back() == true
-                if (!ok) GestureHud.show(c, "ย้อนกลับไม่ได้: เปิดสิทธิ์ช่วยเหลือการเข้าถึงก่อน")
+                if (!ok) GestureHud.show(c, tr("Cannot go back: turn on the Accessibility permission first", "ย้อนกลับไม่ได้: เปิดสิทธิ์ช่วยเหลือการเข้าถึงก่อน"))
                 log(c, linkedMapOf("code" to key, "action" to action.name, "msg" to "back $ok"))
             }
             A.OPEN_MAPS -> guarded {
                 val pkg = LauncherTap.pickMaps(c)
                 if (pkg != null) log(c, linkedMapOf("code" to key, "action" to action.name, "msg" to Freeform.full(c, pkg)))
-                else GestureHud.show(c, "ไม่พบ Google Maps")
+                else GestureHud.show(c, tr("Google Maps is not installed", "ไม่พบ Google Maps"))
             }
             A.NAV_HOME -> voice(VoiceTools.Cmd.Navigate(null))
             A.VOICE -> guarded { if (VoiceAssistant.isRunning()) VoiceAssistant.stop("user") else VoiceAssistant.start(c) }

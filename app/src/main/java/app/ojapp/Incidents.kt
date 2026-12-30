@@ -43,7 +43,7 @@ object Incidents {
                 (p.alongM - alongM).takeIf { p.offM <= ON_LINE_M && it in 0.0..AHEAD_M }?.let { i to it.toInt() }
             }.minByOrNull { it.second }
 
-    private fun kindText(k: String) = when (k) { "accident" -> "อุบัติเหตุ"; "fire" -> "เพลิงไหม้"; "flood" -> "น้ำท่วม"; "roadclosed" -> "ถนนปิด"; "diversion" -> "เบี่ยงจราจร"; else -> "เหตุการณ์" }
+    private fun kindText(k: String) = when (k) { "accident" -> tr("Accident", "อุบัติเหตุ"); "fire" -> tr("Fire", "เพลิงไหม้"); "flood" -> tr("Flood", "น้ำท่วม"); "roadclosed" -> tr("Road closed", "ถนนปิด"); "diversion" -> tr("Traffic diversion", "เบี่ยงจราจร"); else -> tr("Incident", "เหตุการณ์") }
 
     fun tick(c: Context, route: RouteLine.Route, alongM: Double, now: Long) {
         if (!fetching && now - fetchedAt >= FETCH_MS) {
@@ -61,7 +61,8 @@ object Incidents {
         }
         val (i, m) = ahead(list, route, alongM, now) ?: return
         if (!shown.add(i.id)) return
-        StatusPills.say("${kindText(i.kind)} ข้างหน้า ${"%.1f".format(Locale.US, m / 1000.0)} กม. · ${i.title}", "!", 0xFFFFC400.toInt(), 10_000L)
+        val km = "%.1f".format(Locale.US, m / 1000.0)
+        StatusPills.say(tr("${kindText(i.kind)} in $km km · ${i.title}", "${kindText(i.kind)} ข้างหน้า $km กม. · ${i.title}"), "!", 0xFFFFC400.toInt(), 10_000L)
         ProbeLog.post(c, "incident", linkedMapOf("what" to "ahead", "id" to i.id, "kind" to i.kind, "m" to m, "title" to i.title))
     }
 }

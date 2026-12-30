@@ -35,10 +35,10 @@ internal fun MainActivity.backupOnStart() {
 }
 
 /** #59: confirm, undo every OJApp change to the car, then show the result with the steps OJApp cannot do itself. */
-internal fun MainActivity.askServiceEnter() = ask("คืนค่าก่อนเข้าศูนย์?",
-    "C5 App จะปิดสวิตช์ทั้งหมด แสดงแถบล่าง คืนค่าปุ่ม Favorite และหน้าต่างลอย และปิด Accessibility ของ C5 App (กด กลับมาใช้ เพื่อเปิดคืน)", "คืนค่า") {
+internal fun MainActivity.askServiceEnter() = ask(tr("Restore before service?", "คืนค่าก่อนเข้าศูนย์?"),
+    tr("C5 App will turn off all its switches, show the car dock, restore the Favorite button and floating windows, and turn off its Accessibility (tap Resume to turn it back on)", "C5 App จะปิดสวิตช์ทั้งหมด แสดงแถบล่าง คืนค่าปุ่ม Favorite และหน้าต่างลอย และปิด Accessibility ของ C5 App (กด กลับมาใช้ เพื่อเปิดคืน)"), tr("Restore", "คืนค่า")) {
     val r = ServiceMode.enter(this)
-    ask("คืนค่าแล้ว", r + "\n\nที่ต้องทำเอง: ปิด Notification access ของ C5 App · สวิตช์ ADB ของรถ → Close · ถ้าเคยลบ TurboDog: adb shell cmd package install-existing com.astrob.turbodog · ถ้า C5 App เป็น Device Owner: ปลดจากแท็บระบบก่อนถอนแอป", "รับทราบ") {}
+    ask(tr("Restored", "คืนค่าแล้ว"), r + tr("\n\nDo these yourself: turn off Notification access for C5 App · car ADB switch → Close · if you removed TurboDog: adb shell cmd package install-existing com.astrob.turbodog · if C5 App is Device Owner: remove it in System > Map hiding before uninstalling", "\n\nที่ต้องทำเอง: ปิด Notification access ของ C5 App · สวิตช์ ADB ของรถ → Close · ถ้าเคยลบ TurboDog: adb shell cmd package install-existing com.astrob.turbodog · ถ้า C5 App เป็น Device Owner: ปลดจากแท็บระบบก่อนถอนแอป"), tr("OK", "รับทราบ")) {}
 }
 
 /** Electricity price in THB per kWh, entered once; trips store the price they ended with. */
@@ -47,12 +47,12 @@ internal fun MainActivity.askElecPrice() {
         hint = "THB / kWh"; inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
         Prefs.elecPrice(context).takeIf { it > 0 }?.let { setText(it.toString()) }
     }
-    AlertDialog.Builder(this).setTitle("ค่าไฟ (บาท/kWh)").setView(LinearLayout(this).apply { setPadding(40, 20, 40, 0); addView(price) })
-        .setPositiveButton("บันทึก") { _, _ ->
+    AlertDialog.Builder(this).setTitle(tr("Electricity price (THB/kWh)", "ค่าไฟ (บาท/kWh)")).setView(LinearLayout(this).apply { setPadding(40, 20, 40, 0); addView(price) })
+        .setPositiveButton(tr("Save", "บันทึก")) { _, _ ->
             val v = price.text.toString().trim().toDoubleOrNull()
-            if (v == null || v <= 0 || v > 50) setStatus("ทริป: ราคาไม่ถูกต้อง ไม่ได้บันทึก")
-            else { Prefs.setElecPrice(this, v); setStatus("ทริป: ค่าไฟ ${"%.2f".format(v)} ฿/kWh"); logRow("trip", linkedMapOf("what" to "price", "thb_kwh" to v)) }
-        }.setNegativeButton("ยกเลิก", null).show()
+            if (v == null || v <= 0 || v > 50) setStatus(tr("Trips: invalid price, nothing saved", "ทริป: ราคาไม่ถูกต้อง ไม่ได้บันทึก"))
+            else { Prefs.setElecPrice(this, v); setStatus(tr("Trips: electricity ${"%.2f".format(v)} ฿/kWh", "ทริป: ค่าไฟ ${"%.2f".format(v)} ฿/kWh")); logRow("trip", linkedMapOf("what" to "price", "thb_kwh" to v)) }
+        }.setNegativeButton(tr("Cancel", "ยกเลิก"), null).show()
 }
 
 /** Saves the car's last GPS fix as home for the launcher's ⌂ button. Press it while parked at home. */

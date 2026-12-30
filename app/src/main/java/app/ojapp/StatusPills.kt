@@ -74,16 +74,16 @@ object StatusPills {
 
     /** Wi-Fi description and colour: connected = green with the network name, radio on but not connected = red, radio off = gray. */
     fun wifiLook(enabled: Boolean, ssid: String?): Pair<String, Int> = when {
-        ssid != null -> "Wi-Fi ${ssid.ifEmpty { "ต่ออยู่" }}" to GREEN
-        enabled -> "Wi-Fi ไม่ต่อ" to RED
-        else -> "Wi-Fi ปิด" to GRAY
+        ssid != null -> "Wi-Fi ${ssid.ifEmpty { tr("connected", "ต่ออยู่") }}" to GREEN
+        enabled -> tr("Wi-Fi not connected", "Wi-Fi ไม่ต่อ") to RED
+        else -> tr("Wi-Fi off", "Wi-Fi ปิด") to GRAY
     }
 
     /** Tire warning look from CarInfo 327684/95 (bit 0 = front-left, 1 = front-right, 2 = rear-left, 3 = rear-right): description, colour, wheel numbers 1..4. */
     fun tireLook(mask: Int?): Triple<String, Int, String> {
-        if (mask == null) return Triple("ลมยาง ไม่มีข้อมูล", GRAY, "")
+        if (mask == null) return Triple(tr("Tire pressure: no data", "ลมยาง ไม่มีข้อมูล"), GRAY, "")
         val n = (0..3).filter { mask shr it and 1 == 1 }.joinToString(" ") { "${it + 1}" }
-        return if (n.isEmpty()) Triple("ลมยางปกติ", GREEN, "") else Triple("ลมยางเตือน ล้อ $n", RED, n)
+        return if (n.isEmpty()) Triple(tr("Tires OK", "ลมยางปกติ"), GREEN, "") else Triple(tr("Tire warning: wheel $n", "ลมยางเตือน ล้อ $n"), RED, n)
     }
 
     /** Tire icon + wheel numbers right of the Wi-Fi icon; null = no data. Any thread. */
@@ -168,7 +168,7 @@ object StatusPills {
         }
         val ck = android.widget.TextView(app).apply {
             textSize = 22f; setTextColor(GREEN); typeface = android.graphics.Typeface.DEFAULT_BOLD; maxLines = 1
-            text = clockText(System.currentTimeMillis()); contentDescription = "เวลา $text"
+            text = clockText(System.currentTimeMillis()); contentDescription = tr("Time $text", "เวลา $text")
         }
         val r = LinearLayout(app).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -218,7 +218,7 @@ object StatusPills {
         root = r; dms = d; wifi = w; wifiName = wn; tire = ti; tireNo = tn; wm = m; msg = t; arrive = ar; clock = ck
         val rc = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, i: android.content.Intent) {
-                clock?.apply { text = clockText(System.currentTimeMillis()); contentDescription = "เวลา $text" }
+                clock?.apply { text = clockText(System.currentTimeMillis()); contentDescription = tr("Time $text", "เวลา $text") }
                 applyPressure() // the cache turns old with time, no fetch needed
             }
         }

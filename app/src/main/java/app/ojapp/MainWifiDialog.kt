@@ -42,27 +42,27 @@ internal class MainWifiDialog(private val a: MainActivity) {
                 val others = nets.filter { it.ssid != now && it.ssid !in saved }
                 val list = col {
                     if (cur != null) {
-                        addView(section("เชื่อมต่ออยู่"), lp(-2, -2, left = dp(8)))
-                        addView(row(cur, cur.ssid, "เชื่อมต่อแล้ว", true) { details(cur, true, cur.ssid in saved, cur.ssid in man) }, lp(-1, dp(84), top = 6))
+                        addView(section(tr("Connected now", "เชื่อมต่ออยู่")), lp(-2, -2, left = dp(8)))
+                        addView(row(cur, cur.ssid, tr("Connected", "เชื่อมต่อแล้ว"), true) { details(cur, true, cur.ssid in saved, cur.ssid in man) }, lp(-1, dp(84), top = 6))
                     }
                     if (known.isNotEmpty()) {
-                        addView(section("บันทึกไว้"), lp(-2, -2, left = dp(8), top = if (cur != null) 16 else 0))
-                        for (n in known) addView(row(n, n.ssid, if (n.ssid in man) "ต่อเองเมื่อกด · แตะเพื่อเชื่อมต่อ" else "บันทึกแล้ว · แตะเพื่อเชื่อมต่อ", false) { details(n, false, true, n.ssid in man) }, lp(-1, dp(84), top = 6))
+                        addView(section(tr("Saved", "บันทึกไว้")), lp(-2, -2, left = dp(8), top = if (cur != null) 16 else 0))
+                        for (n in known) addView(row(n, n.ssid, if (n.ssid in man) tr("Joins only when tapped · tap to connect", "ต่อเองเมื่อกด · แตะเพื่อเชื่อมต่อ") else tr("Saved · tap to connect", "บันทึกแล้ว · แตะเพื่อเชื่อมต่อ"), false) { details(n, false, true, n.ssid in man) }, lp(-1, dp(84), top = 6))
                     }
-                    addView(section("เครือข่ายอื่น"), lp(-2, -2, left = dp(8), top = if (cur != null || known.isNotEmpty()) 16 else 0))
+                    addView(section(tr("Other networks", "เครือข่ายอื่น")), lp(-2, -2, left = dp(8), top = if (cur != null || known.isNotEmpty()) 16 else 0))
                     for (n in others) addView(row(n, n.ssid, "", false) { addWifi(n.ssid, n.secured) }, lp(-1, dp(84), top = 6))
-                    addView(row(null, "เพิ่มเครือข่าย", "ชื่อที่ซ่อนอยู่ พิมพ์ชื่อเอง", false) { addWifi("", true) }, lp(-1, dp(84), top = 6))
+                    addView(row(null, tr("Add network", "เพิ่มเครือข่าย"), tr("Hidden network: type its name", "ชื่อที่ซ่อนอยู่ พิมพ์ชื่อเอง"), false) { addWifi("", true) }, lp(-1, dp(84), top = 6))
                 }
                 d.setView(dialogPanel {
                     addView(line {
                         addView(Ui.text(context, "Wi-Fi", 40f, p.ink, bold = true), lp(0, -2, 1f))
-                        addView(Ui.text(context, if (nets.isEmpty()) "ไม่เจอเครือข่าย (เปิด location?)" else "เจอ ${nets.size} เครือข่าย", 24f, p.muted))
+                        addView(Ui.text(context, if (nets.isEmpty()) tr("Nothing found (is location on?)", "ไม่เจอเครือข่าย (เปิด location?)") else tr("Networks: ${nets.size}", "เจอ ${nets.size} เครือข่าย"), 24f, p.muted))
                     })
                     // the window is 540 px tall on the car: keep the list scrollable under the title and buttons
                     addView(android.widget.ScrollView(context).apply { addView(list) }, lp(-1, dp(270), top = 12))
                     addView(line {
-                        addView(dialogButton(d, "ปิด", false) {}, lp(0, -1, 1f))
-                        addView(dialogButton(d, "สแกนใหม่", true) { pickWifi() }, lp(0, -1, 1f, left = 16))
+                        addView(dialogButton(d, tr("Close", "ปิด"), false) {}, lp(0, -1, 1f))
+                        addView(dialogButton(d, tr("Scan again", "สแกนใหม่"), true) { pickWifi() }, lp(0, -1, 1f, left = 16))
                     }, lp(-1, dp(84), top = 16))
                 })
                 showTop(d)
@@ -75,7 +75,7 @@ internal class MainWifiDialog(private val a: MainActivity) {
     private fun details(n: WifiWatch.Net, connected: Boolean, mine: Boolean, manual: Boolean) {
         with(a) {
             val d = AlertDialog.Builder(this).create()
-            val bars = arrayOf("อ่อน", "พอใช้", "ดี", "ดีมาก")[WifiWatch.bars(n.level) - 1]
+            val bars = arrayOf(tr("weak", "อ่อน"), tr("fair", "พอใช้"), tr("good", "ดี"), tr("very good", "ดีมาก"))[WifiWatch.bars(n.level) - 1]
             fun icon(res: Int, ink: Int) = android.widget.ImageView(this).apply { setImageResource(res); setColorFilter(ink) }
             fun tile(res: Int, label: String, bg: Int, ink: Int, act: () -> Unit) = col {
                 gravity = Gravity.CENTER
@@ -85,26 +85,26 @@ internal class MainWifiDialog(private val a: MainActivity) {
                 setOnClickListener { d.dismiss(); act() }
             }
             val tiles = buildList {
-                if (!connected) add(tile(R.drawable.ic_wifi, "เชื่อมต่อ", p.on, p.onInk) { setStatus(if (manual) WifiWatch.joinManual(this@with, n.ssid) else WifiWatch.connectTo(this@with, n.ssid)); update() })
-                if (mine) add(tile(R.drawable.ic_wifi, if (manual) "ออโต้: ปิด" else "ออโต้: เปิด", p.tonal, p.ink) {
+                if (!connected) add(tile(R.drawable.ic_wifi, tr("Connect", "เชื่อมต่อ"), p.on, p.onInk) { setStatus(if (manual) WifiWatch.joinManual(this@with, n.ssid) else WifiWatch.connectTo(this@with, n.ssid)); update() })
+                if (mine) add(tile(R.drawable.ic_wifi, if (manual) tr("Auto: off", "ออโต้: ปิด") else tr("Auto: on", "ออโต้: เปิด"), p.tonal, p.ink) {
                     if (manual) { setStatus(WifiWatch.makeAuto(this@with, n.ssid)); update() }
-                    else ask("ต่ออัตโนมัติ: ปิด?", if (connected) "รถจะหลุดจาก ${n.ssid} และจะไม่ต่อเองอีก ต้องกด เชื่อมต่อ เอง (ไม่ต้องใส่รหัสใหม่)" else "รถจะไม่ต่อ ${n.ssid} เองอีก ต้องกด เชื่อมต่อ เอง (ไม่ต้องใส่รหัสใหม่)", "ปิด") { setStatus(WifiWatch.makeManual(this@with, n.ssid, n.secured)); update() }
+                    else ask(tr("Turn off auto-join?", "ต่ออัตโนมัติ: ปิด?"), if (connected) tr("The car will leave ${n.ssid} and not join it again by itself. Tap Connect to join (no need to type the password again).", "รถจะหลุดจาก ${n.ssid} และจะไม่ต่อเองอีก ต้องกด เชื่อมต่อ เอง (ไม่ต้องใส่รหัสใหม่)") else tr("The car will not join ${n.ssid} by itself again. Tap Connect to join (no need to type the password again).", "รถจะไม่ต่อ ${n.ssid} เองอีก ต้องกด เชื่อมต่อ เอง (ไม่ต้องใส่รหัสใหม่)"), tr("Turn off", "ปิด")) { setStatus(WifiWatch.makeManual(this@with, n.ssid, n.secured)); update() }
                 })
-                if (n.secured && mine) add(tile(R.drawable.ic_key, "แก้รหัส", p.tonal, p.ink) { addWifi(n.ssid, true) })
-                if (mine) add(tile(R.drawable.ic_trash, "ลืมเครือข่าย", p.warnBg, p.warnInk) {
-                    ask("ลืม ${n.ssid}?", if (connected) "รถจะตัดการเชื่อมต่อ และไม่ต่อเองอีกจนกว่าจะใส่รหัสใหม่" else "รถจะไม่ต่อเครือข่ายนี้เองอีก", "ลืม") { setStatus(if (manual) WifiWatch.forgetManual(this@with, n.ssid) else WifiWatch.forget(this@with, n.ssid)); update() }
+                if (n.secured && mine) add(tile(R.drawable.ic_key, tr("Change password", "แก้รหัส"), p.tonal, p.ink) { addWifi(n.ssid, true) })
+                if (mine) add(tile(R.drawable.ic_trash, tr("Forget network", "ลืมเครือข่าย"), p.warnBg, p.warnInk) {
+                    ask(tr("Forget ${n.ssid}?", "ลืม ${n.ssid}?"), if (connected) tr("The car will disconnect and not join again until you enter the password.", "รถจะตัดการเชื่อมต่อ และไม่ต่อเองอีกจนกว่าจะใส่รหัสใหม่") else tr("The car will not join this network by itself again.", "รถจะไม่ต่อเครือข่ายนี้เองอีก"), tr("Forget", "ลืม")) { setStatus(if (manual) WifiWatch.forgetManual(this@with, n.ssid) else WifiWatch.forget(this@with, n.ssid)); update() }
                 })
             }
             d.setView(dialogPanel(top = 30, bottom = 30) {
                 addView(line {
                     addView(col {
                         addView(Ui.text(context, n.ssid, 40f, p.ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END })
-                        addView(Ui.text(context, (if (connected) "เชื่อมต่อแล้ว" else "บันทึกไว้ ไม่ได้เชื่อมต่อ") + " · สัญญาณ$bars" +
-                            (if (n.secured) " · มีรหัส" else " · ไม่มีรหัส") + (if (mine) "" else " · บันทึกโดยแอปอื่น"), 24f, if (connected) p.on else p.muted), lp(-1, -2, top = 8))
+                        addView(Ui.text(context, (if (connected) tr("Connected", "เชื่อมต่อแล้ว") else tr("Saved, not connected", "บันทึกไว้ ไม่ได้เชื่อมต่อ")) + tr(" · signal $bars", " · สัญญาณ$bars") +
+                            (if (n.secured) tr(" · password", " · มีรหัส") else tr(" · no password", " · ไม่มีรหัส")) + (if (mine) "" else tr(" · saved by another app", " · บันทึกโดยแอปอื่น")), 24f, if (connected) p.on else p.muted), lp(-1, -2, top = 8))
                     }, lp(0, -2, 1f))
                     addView(icon(R.drawable.ic_close, p.ink).apply {
                         setPadding(dp(22), dp(22), dp(22), dp(22)); background = Ui.box(0, dp(42), dp(2), p.line)
-                        contentDescription = "ปิด"; setOnClickListener { d.dismiss() }
+                        contentDescription = tr("Close", "ปิด"); setOnClickListener { d.dismiss() }
                     }, lp(dp(84), dp(84), left = 16))
                 })
                 if (tiles.isNotEmpty()) addView(line {
@@ -123,40 +123,40 @@ internal class MainWifiDialog(private val a: MainActivity) {
                 hint = h; textSize = 28f; setTextColor(p.ink); setHintTextColor(p.muted); isSingleLine = true
                 background = Ui.box(p.track, dp(20)); setPadding(dp(24), 0, dp(24), 0)
             }
-            val ssid = field("ชื่อ Wi-Fi (SSID)").apply { setText(name) }
+            val ssid = field(tr("Wi-Fi name (SSID)", "ชื่อ Wi-Fi (SSID)")).apply { setText(name) }
             val manual = name.isNotEmpty() && name in WifiManual.list(this) // a tap-to-join network keeps its password in WifiManual, not in a suggestion
             val old = if (manual) WifiManual.password(this, name) else if (name.isNotEmpty()) WifiWatch.savedPassphrase(this, name) else null
             val hidden = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            val pass = field(if (name.isEmpty()) "รหัสผ่าน (เว้นว่าง = ไม่มีรหัส)" else "รหัสผ่าน Wi-Fi").apply {
+            val pass = field(if (name.isEmpty()) tr("Password (empty = none)", "รหัสผ่าน (เว้นว่าง = ไม่มีรหัส)") else tr("Wi-Fi password", "รหัสผ่าน Wi-Fi")).apply {
                 inputType = hidden; setText(old ?: "")
             }
-            val show = Ui.text(this, "แสดงรหัส", 22f, p.muted).apply {
+            val show = Ui.text(this, tr("Show password", "แสดงรหัส"), 22f, p.muted).apply {
                 setOnClickListener {
                     val on = pass.inputType == hidden
                     pass.inputType = android.text.InputType.TYPE_CLASS_TEXT or (if (on) android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD else android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
                     pass.setSelection(pass.text.length)
-                    text = if (on) "ซ่อนรหัส" else "แสดงรหัส"
+                    text = if (on) tr("Hide password", "ซ่อนรหัส") else tr("Show password", "แสดงรหัส")
                 }
             }
             val d = AlertDialog.Builder(this).create()
             d.setView(dialogPanel {
-                addView(Ui.text(context, name.ifEmpty { "Wi-Fi ซ่อนชื่อ" }, 40f, p.ink, bold = true))
+                addView(Ui.text(context, name.ifEmpty { tr("Hidden Wi-Fi", "Wi-Fi ซ่อนชื่อ") }, 40f, p.ink, bold = true))
                 if (name.isEmpty()) addView(ssid, lp(-1, dp(80), top = 14))
-                if (old != null) addView(Ui.text(context, "บันทึกไว้แล้ว · แก้แล้วกด บันทึก", 22f, p.muted), lp(-2, -2, top = 10))
+                if (old != null) addView(Ui.text(context, tr("Already saved · edit, then tap Save", "บันทึกไว้แล้ว · แก้แล้วกด บันทึก"), 22f, p.muted), lp(-2, -2, top = 10))
                 addView(pass, lp(-1, dp(80), top = 14))
                 addView(show, lp(-2, -2, top = 8))
                 addView(line {
-                    addView(dialogButton(d, "ยกเลิก", false) {}, lp(0, -1, 1f))
-                    addView(dialogButton(d, "บันทึก", true) {
+                    addView(dialogButton(d, tr("Cancel", "ยกเลิก"), false) {}, lp(0, -1, 1f))
+                    addView(dialogButton(d, tr("Save", "บันทึก"), true) {
                         val n = ssid.text.toString().trim()
                         when {
                             n.isEmpty() -> setStatus("Wi-Fi: name is empty, nothing saved")
                             pass.text.isNotEmpty() && pass.text.length < 8 -> setStatus("Wi-Fi: a WPA password has at least 8 characters, nothing saved")
                             name.isNotEmpty() -> WifiWatch.saveAction(true, pass.text.toString(), old).let {
                                 setStatus(when (it) {
-                                    null -> "Wi-Fi: ใส่รหัสก่อน, ไม่ได้บันทึก"
-                                    old -> "Wi-Fi: รหัสเดิม ไม่ได้เปลี่ยน" // removing the live suggestion can drop the connection
-                                    else -> if (manual) { WifiManual.put(a, n, it); "Wi-Fi: แก้รหัส $n แล้ว" } else WifiWatch.suggest(a, n, it)
+                                    null -> tr("Wi-Fi: enter the password first, nothing saved", "Wi-Fi: ใส่รหัสก่อน, ไม่ได้บันทึก")
+                                    old -> tr("Wi-Fi: same password, no change", "Wi-Fi: รหัสเดิม ไม่ได้เปลี่ยน") // removing the live suggestion can drop the connection
+                                    else -> if (manual) { WifiManual.put(a, n, it); tr("Wi-Fi: password of $n changed", "Wi-Fi: แก้รหัส $n แล้ว") } else WifiWatch.suggest(a, n, it)
                                 })
                             }
                             else -> setStatus(WifiWatch.suggest(a, n, pass.text.toString()))

@@ -31,7 +31,7 @@ object DeviceOwner {
 
     /** Pure: value text of the ระบบ row. */
     fun label(owner: Boolean, hiddenCount: Int): String =
-        if (!owner) "ไม่ได้เป็น (ตั้งผ่านสาย / หน้าเว็บ)" else if (hiddenCount > 0) "เป็นอยู่ · ซ่อนแผนที่เดิม $hiddenCount แอป" else "เป็นอยู่"
+        if (!owner) tr("Off (cable / web setup)", "ไม่ได้เป็น (ตั้งผ่านสาย / หน้าเว็บ)") else if (hiddenCount > 0) tr("On · $hiddenCount stock map apps hidden", "เป็นอยู่ · ซ่อนแผนที่เดิม $hiddenCount แอป") else tr("On", "เป็นอยู่")
 
     private fun dpm(c: Context) = c.getSystemService(DevicePolicyManager::class.java)
     private fun admin(c: Context) = ComponentName(c, DoAdmin::class.java)
@@ -47,17 +47,17 @@ object DeviceOwner {
     private fun installed(c: Context, p: String) = try { c.packageManager.getApplicationInfo(p, PackageManager.MATCH_UNINSTALLED_PACKAGES).flags and ApplicationInfo.FLAG_INSTALLED != 0 } catch (_: Throwable) { false }
     fun mapsHidden(c: Context) = hidden(c).any { it.value }
 
-    /** Hide or show the car's native map apps. Returns a Thai status line. */
+    /** Hide or show the car's native map apps. Returns a status line. */
     fun setMapsHidden(c: Context, hide: Boolean, why: String): String {
-        if (!isOwner(c)) return "ยังไม่ได้เป็น Device Owner"
+        if (!isOwner(c)) return tr("Cannot: not Device Owner yet", "ยังไม่ได้เป็น Device Owner")
         for (p in NATIVE_MAPS.filter { installed(c, it) }) try { dpm(c).setApplicationHidden(admin(c), p, hide) } catch (_: Throwable) { }
         val left = releaseBlockedBy(hidden(c))
         ProbeLog.post(c, "owner", linkedMapOf("what" to "hide", "hide" to hide, "why" to why, "hidden" to left.joinToString(",")))
         return when {
-            !hide && left.isNotEmpty() -> "แสดงแผนที่เดิมไม่สำเร็จ: ยังซ่อนอยู่ $left"
-            !hide -> "แสดงแผนที่เดิมของรถแล้ว"
-            left.isEmpty() -> "ไม่มีแอปแผนที่เดิมให้ซ่อน (ยังไม่ได้ติดตั้งให้ผู้ใช้นี้)"
-            else -> "ซ่อนแผนที่เดิมของรถแล้ว ${left.size} แอป"
+            !hide && left.isNotEmpty() -> tr("Showing the stock map failed: still hidden $left", "แสดงแผนที่เดิมไม่สำเร็จ: ยังซ่อนอยู่ $left")
+            !hide -> tr("Stock car map is shown again", "แสดงแผนที่เดิมของรถแล้ว")
+            left.isEmpty() -> tr("Cannot hide: no stock map app is installed for this user", "ไม่มีแอปแผนที่เดิมให้ซ่อน (ยังไม่ได้ติดตั้งให้ผู้ใช้นี้)")
+            else -> tr("Stock car map hidden (${left.size} apps)", "ซ่อนแผนที่เดิมของรถแล้ว ${left.size} แอป")
         }
     }
 
@@ -75,12 +75,12 @@ object DeviceOwner {
     /** Unhide everything, then give the role back. Refuses while any package is still hidden. */
     @Suppress("DEPRECATION")
     fun release(c: Context, why: String): String {
-        if (!isOwner(c)) return "ไม่ได้เป็น Device Owner อยู่แล้ว"
+        if (!isOwner(c)) return tr("Cannot remove: already not Device Owner", "ไม่ได้เป็น Device Owner อยู่แล้ว")
         setMapsHidden(c, false, "release")
         val left = releaseBlockedBy(hidden(c))
         if (left.isNotEmpty()) {
             ProbeLog.post(c, "owner", linkedMapOf("what" to "release", "ok" to false, "left" to left.joinToString(","), "why" to why))
-            return "ปลดไม่ได้: ยังซ่อนอยู่ $left"
+            return tr("Cannot remove: still hidden $left", "ปลดไม่ได้: ยังซ่อนอยู่ $left")
         }
         var err: String? = null
         try { dpm(c).clearDeviceOwnerApp(c.packageName) } catch (t: Throwable) { err = "$t" }
@@ -88,6 +88,7 @@ object DeviceOwner {
         try { dpm(c).removeActiveAdmin(admin(c)) } catch (t: Throwable) { if (err == null) err = "$t" }
         val done = !isOwner(c)
         ProbeLog.post(c, "owner", linkedMapOf("what" to "release", "ok" to done, "why" to why))
-        return if (done) "ปลด Device Owner แล้ว" else "ปลดไม่สำเร็จ: ${err ?: "ไม่ทราบสาเหตุ"}"
+        val cause = err ?: tr("unknown reason", "ไม่ทราบสาเหตุ")
+        return if (done) tr("Device Owner removed", "ปลด Device Owner แล้ว") else tr("Removing failed: $cause", "ปลดไม่สำเร็จ: $cause")
     }
 }

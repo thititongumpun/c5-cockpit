@@ -106,23 +106,23 @@ object WifiWatch {
         }, 25_000)
     }
 
-    /** Thai status line for a join Android never tried. Pure. */
-    fun noTryText(target: String, current: String?, dbm: Int?): String = "Wi-Fi $target: Android ไม่ได้ลองต่อ · " + when {
-        dbm == null -> "ไม่เจอในสแกน (อยู่นอกระยะ?)"
-        current != null -> "ยังติด $current ที่แรงกว่า หรือเคยรหัสผิดเลยถูกพักไว้ · ปิด $current หรือ แก้รหัส"
-        else -> "เคยรหัสผิดเลยถูกพักไว้ · แก้รหัส แล้วลองใหม่"
+    /** Status line for a join Android never tried. Pure. */
+    fun noTryText(target: String, current: String?, dbm: Int?): String = tr("Wi-Fi $target: cannot join, Android did not try · ", "Wi-Fi $target: Android ไม่ได้ลองต่อ · ") + when {
+        dbm == null -> tr("not in the scan (out of range?)", "ไม่เจอในสแกน (อยู่นอกระยะ?)")
+        current != null -> tr("still on the stronger $current, or paused after a wrong password · turn off $current or change the password", "ยังติด $current ที่แรงกว่า หรือเคยรหัสผิดเลยถูกพักไว้ · ปิด $current หรือ แก้รหัส")
+        else -> tr("paused after a wrong password · change the password and try again", "เคยรหัสผิดเลยถูกพักไว้ · แก้รหัส แล้วลองใหม่")
     }
 
     /** Signal of [ssid] in the last scan (dBm), null = not seen. */
     private fun signal(ssid: String): Int? = try { app.getSystemService(WifiManager::class.java).scanResults.filter { it.SSID == ssid }.maxOfOrNull { it.level } } catch (_: Throwable) { null }
 
-    /** Thai status line for a failed join. Pure. */
-    fun failText(ssid: String, why: Int, dbm: Int?): String = "Wi-Fi $ssid ต่อไม่ได้: " + when (why) {
-        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_AUTHENTICATION -> "รหัสไม่ผ่าน (รหัสผิด หรือสัญญาณอ่อนจนจับมือไม่ครบ)"
-        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_ASSOCIATION -> "เราเตอร์ไม่รับ"
-        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_IP_PROVISIONING -> "ไม่ได้ IP"
-        else -> "ไม่ทราบสาเหตุ"
-    } + (dbm?.let { " · สัญญาณ $it dBm" + if (it < -75) " อ่อน" else "" } ?: "") + " · Android จะพักต่อตัวนี้ ~5 นาที"
+    /** Status line for a failed join. Pure. */
+    fun failText(ssid: String, why: Int, dbm: Int?): String = tr("Wi-Fi $ssid: could not connect: ", "Wi-Fi $ssid ต่อไม่ได้: ") + when (why) {
+        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_AUTHENTICATION -> tr("password not accepted (wrong, or the signal is too weak)", "รหัสไม่ผ่าน (รหัสผิด หรือสัญญาณอ่อนจนจับมือไม่ครบ)")
+        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_ASSOCIATION -> tr("the router did not accept", "เราเตอร์ไม่รับ")
+        WifiManager.STATUS_SUGGESTION_CONNECTION_FAILURE_IP_PROVISIONING -> tr("could not get an IP address", "ไม่ได้ IP")
+        else -> tr("unknown reason", "ไม่ทราบสาเหตุ")
+    } + (dbm?.let { tr(" · signal $it dBm", " · สัญญาณ $it dBm") + if (it < -75) tr(" weak", " อ่อน") else "" } ?: "") + tr(" · Android pauses this network for ~5 min", " · Android จะพักต่อตัวนี้ ~5 นาที")
 
     /** Join steps (SCANNING, ASSOCIATING, FOUR_WAY_HANDSHAKE, COMPLETED, DISCONNECTED): shows where a join stops. COMPLETED with no `up` = DHCP. */
     private var lastSup = ""
@@ -194,27 +194,27 @@ object WifiWatch {
     /** Tap on a manual network: add it as the top-priority suggestion (no password asked); it is removed again when the connection ends. */
     fun joinManual(ctx: Context, ssid: String): String {
         val c = ctx.applicationContext
-        val pass = WifiManual.password(c, ssid) ?: return "Wi-Fi: ยังไม่ได้บันทึก $ssid"
+        val pass = WifiManual.password(c, ssid) ?: return tr("Wi-Fi: cannot join, $ssid is not saved yet", "Wi-Fi: ยังไม่ได้บันทึก $ssid")
         if (WifiManual.active(c) != null) dropManual(c)
         val wm = c.getSystemService(WifiManager::class.java)
         removeSsid(wm, ssid)
         val r = wm.addNetworkSuggestions(listOf(build(ssid, pass, 10)))
-        if (r != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return "Wi-Fi: ต่อ $ssid ไม่สำเร็จ (code $r)"
+        if (r != WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS) return tr("Wi-Fi: joining $ssid failed (code $r)", "Wi-Fi: ต่อ $ssid ไม่สำเร็จ (code $r)")
         WifiManual.setActive(c, ssid); manualUp = false; manualAt = System.currentTimeMillis()
         main.postDelayed({ manualCheck(c, last?.second) }, JOIN_GRACE_MS + 1_000) // a join that never happened must not leave the suggestion behind
         val dbm = try { wm.scanResults.filter { it.SSID == ssid }.maxOfOrNull { it.level } } catch (_: Throwable) { null }
         ProbeLog.post(c, "wifi", mapOf("msg" to "manual join $ssid", "dbm" to dbm))
         val r2 = connectTo(c, ssid)
-        return if (dbm == null) "Wi-Fi: ไม่เจอ $ssid ในการสแกนล่าสุด (อยู่นอกระยะ?) · ลองต่อให้แล้ว" else r2 // M is a suggestion now: connectTo re-adds it at priority 10 and drops the current C5 App network so Android really leaves it
+        return if (dbm == null) tr("Wi-Fi: $ssid is not in the last scan (out of range?) · trying anyway", "Wi-Fi: ไม่เจอ $ssid ในการสแกนล่าสุด (อยู่นอกระยะ?) · ลองต่อให้แล้ว") else r2 // M is a suggestion now: connectTo re-adds it at priority 10 and drops the current C5 App network so Android really leaves it
     }
 
     /** Auto -> manual: keep name + password here and remove Android's suggestion. [secured] = the network has a password (an open one has none to read). */
     fun makeManual(ctx: Context, ssid: String, secured: Boolean): String {
         val pass = if (secured) savedPassphrase(ctx, ssid) else ""
-        if (pass == null) return "Wi-Fi: อ่านรหัสที่บันทึกไว้ของ $ssid ไม่ได้ ใช้ แก้รหัส ก่อน" // nothing changed
+        if (pass == null) return tr("Wi-Fi: cannot read the saved password of $ssid, use Change password first", "Wi-Fi: อ่านรหัสที่บันทึกไว้ของ $ssid ไม่ได้ ใช้ แก้รหัส ก่อน") // nothing changed
         WifiManual.put(ctx, ssid, pass)
         forget(ctx, ssid)
-        return "Wi-Fi: $ssid ต่อเองเมื่อกดเท่านั้น"
+        return tr("Wi-Fi: $ssid joins only when you tap it", "Wi-Fi: $ssid ต่อเองเมื่อกดเท่านั้น")
     }
 
     /** Manual -> auto: back to a normal suggestion Android joins by itself. */
@@ -229,7 +229,7 @@ object WifiWatch {
     fun forgetManual(ctx: Context, ssid: String): String {
         if (WifiManual.active(ctx) == ssid) dropManual(ctx)
         WifiManual.remove(ctx, ssid)
-        val msg = "Wi-Fi: ลืม $ssid แล้ว"
+        val msg = tr("Wi-Fi: forgot $ssid", "Wi-Fi: ลืม $ssid แล้ว")
         ProbeLog.post(ctx, "wifi", mapOf("msg" to msg)); return msg
     }
 
@@ -315,9 +315,9 @@ object WifiWatch {
         val wm = ctx.getSystemService(WifiManager::class.java)
         val mine = wm.networkSuggestions.filter { it.ssid == ssid }
         val msg = when {
-            mine.isEmpty() -> "Wi-Fi: $ssid บันทึกโดยแอปอื่น ลืมจากที่นี่ไม่ได้"
-            wm.removeNetworkSuggestions(mine) == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS -> "Wi-Fi: ลืม $ssid แล้ว"
-            else -> "Wi-Fi: ลืม $ssid ไม่สำเร็จ"
+            mine.isEmpty() -> tr("Wi-Fi: $ssid was saved by another app, cannot forget it here", "Wi-Fi: $ssid บันทึกโดยแอปอื่น ลืมจากที่นี่ไม่ได้")
+            wm.removeNetworkSuggestions(mine) == WifiManager.STATUS_NETWORK_SUGGESTIONS_SUCCESS -> tr("Wi-Fi: forgot $ssid", "Wi-Fi: ลืม $ssid แล้ว")
+            else -> tr("Wi-Fi: forgetting $ssid failed", "Wi-Fi: ลืม $ssid ไม่สำเร็จ")
         }
         ProbeLog.post(ctx, "wifi", mapOf("msg" to msg)); return msg
     }
@@ -347,8 +347,8 @@ object WifiWatch {
         val ours = wm.networkSuggestions
         val current = last?.second
         val plan = switchPlan(target, current, ours.mapNotNull { it.ssid }.toSet())
-        if (plan == Switch.ALREADY) return "Wi-Fi: ต่อ $target อยู่แล้ว"
-        if (plan == Switch.NOT_SAVED) return "Wi-Fi: ยังไม่ได้บันทึก $target"
+        if (plan == Switch.ALREADY) return tr("Wi-Fi: already on $target", "Wi-Fi: ต่อ $target อยู่แล้ว")
+        if (plan == Switch.NOT_SAVED) return tr("Wi-Fi: cannot connect, $target is not saved yet", "Wi-Fi: ยังไม่ได้บันทึก $target")
         val t = ours.first { it.ssid == target }
         wm.removeNetworkSuggestions(listOf(t)); val added = wm.addNetworkSuggestions(listOf(build(target, t.passphrase, 10)))
         val msg = if (plan == Switch.DROP_CURRENT) {
@@ -356,8 +356,8 @@ object WifiWatch {
             pending(c).edit().putString(current!!, cur.passphrase ?: "").commit() // on disk BEFORE the remove: a death after it must not lose A
             wm.removeNetworkSuggestions(listOf(cur))
             main.postDelayed({ restorePending(c) }, 30_000)
-            "Wi-Fi: กำลังสลับจาก $current ไป $target"
-        } else if (current == null) "Wi-Fi: กำลังต่อ $target" else "Wi-Fi: ตั้ง $target เป็นตัวหลักแล้ว ($current บันทึกโดยแอปอื่น สลับเองไม่ได้)"
+            tr("Wi-Fi: switching from $current to $target", "Wi-Fi: กำลังสลับจาก $current ไป $target")
+        } else if (current == null) tr("Wi-Fi: connecting to $target", "Wi-Fi: กำลังต่อ $target") else tr("Wi-Fi: $target is now preferred (cannot switch by itself: $current was saved by another app)", "Wi-Fi: ตั้ง $target เป็นตัวหลักแล้ว ($current บันทึกโดยแอปอื่น สลับเองไม่ได้)")
         ProbeLog.post(c, "wifi", mapOf("msg" to msg, "add" to added))
         watchJoin(c, target)
         return msg // add != 0 = Android refused the suggestion

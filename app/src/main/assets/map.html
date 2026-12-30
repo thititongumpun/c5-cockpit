@@ -174,6 +174,10 @@
 <script src="protomaps-leaflet.js"></script>
 <script src="vec-style.js"></script>
 <script>
+// English unless the system is Thai; no navigator (node tests) = Thai
+function tx(en, th) { var l = typeof navigator !== 'undefined' && navigator.language; return l && l.slice(0, 2) !== 'th' ? en : th; }
+// the "then" labels sit in the page as text beside an icon: swap the text node only
+if (tx(true, false)) ['turn-then', 'fg-then'].forEach(function (id) { document.getElementById(id).firstChild.nodeValue = 'Then'; });
 function olog(s) { console.log('ojlog ' + s); }
 var map = L.map('m', {zoomControl:false, attributionControl:false, inertia:false, fadeAnimation:false,
   zoomAnimation:false, markerZoomAnimation:false, dragging:false, keyboard:false, scrollWheelZoom:false})
@@ -308,7 +312,7 @@ function setRouteTag(kind) {
   var t = document.getElementById('rtag');
   t.className = kind === 'mismatch' ? 'mismatch' : '';
   var shown = kind.indexOf('shown') === 0;
-  t.textContent = kind === 'shown:google' || kind === 'shown:maps' ? 'Google · ตรงกับ Maps' : shown ? 'TomTom (สำรอง)' : kind === 'mismatch' ? 'ไม่ตรง Maps · ซ่อนเส้น' : '';
+  t.textContent = kind === 'shown:google' || kind === 'shown:maps' ? tx('Google · matches Maps', 'Google · ตรงกับ Maps') : shown ? tx('TomTom (backup)', 'TomTom (สำรอง)') : kind === 'mismatch' ? tx('Differs from Maps · line hidden', 'ไม่ตรง Maps · ซ่อนเส้น') : '';
   t.style.display = shown || kind === 'mismatch' ? 'block' : 'none';
 }
 // 074: full-screen next-step box shows only while there is a turn and something to show
@@ -469,7 +473,7 @@ function setParking(pins, badge, osm) {
   var arr = Array.isArray(pins) ? pins : [];
   // the centre screen numbers its buttons by the same array index; a bad point is skipped, the others keep their number
   for (var i = 0; i < arr.length && i < 5; i++) if (add(arr[i], '<div class="park-pin">P' + (i + 1) + '</div>')) n++;
-  var b = !!badge && add(badge, '<div class="park-badge">มีที่จอด</div>');
+  var b = !!badge && add(badge, '<div class="park-badge">' + tx('Parking', 'มีที่จอด') + '</div>');
   var credit = document.getElementById('park-osm'); // ODbL: credit the data while its lots are drawn
   if (credit) credit.style.display = osm === true && n > 0 ? 'block' : 'none';
   olog('parking pins=' + n + ' badge=' + b);
@@ -512,7 +516,7 @@ function drawTurn(s) {
   band.style.display = near ? 'block' : 'none';
   turn.style.top = (signs ? 174 : ty).toFixed(1) + 'px'; // Google keeps the car mid-map and its scale is unknown: as high as the round window (top at y 120) has room for its width
   turn.classList.toggle('near', near);
-  document.getElementById('turn-dist').textContent = s.est >= 1000 ? (s.est / 1000).toFixed(1) + ' กม.' : Math.max(10, Math.round(s.est / 10) * 10) + ' ม.';
+  document.getElementById('turn-dist').textContent = s.est >= 1000 ? (s.est / 1000).toFixed(1) + tx(' km', ' กม.') : Math.max(10, Math.round(s.est / 10) * 10) + tx(' m', ' ม.');
   turn.style.display = hasArrow ? 'flex' : 'none';
   evBadge.style.visibility = near ? 'hidden' : ''; // it would cover a left-turn junction
   band.style.top = y.toFixed(1) + 'px';
@@ -524,7 +528,7 @@ function drawTurn(s) {
 // schematic: lane indices are known, surveyed lane edges are not.
 var jv = null, jvBad = {}, jvBg = 'tiles', jvNoG = {}, jvFramed = false, jvTimer = 0, jvA = {x: 0, y: 0}, jvF = {x: 0, y: 0, w: 528, h: 295}, jvV = {x0: 0, x1: 0, y0: 0, y1: 0};
 document.getElementById('jv-img').onerror = function () { jvGFail('fail'); }; // 404 from MapSpikeService = Worker / Google / cap failed
-var JV_KIND = {left:'เลี้ยวซ้าย', right:'เลี้ยวขวา', sleft:'เบี่ยงซ้าย', sright:'เบี่ยงขวา', straight:'ตรงต่อ'};
+var JV_KIND = {left:tx('Turn left', 'เลี้ยวซ้าย'), right:tx('Turn right', 'เลี้ยวขวา'), sleft:tx('Keep left', 'เบี่ยงซ้าย'), sright:tx('Keep right', 'เบี่ยงขวา'), straight:tx('Go straight', 'ตรงต่อ')};
 // from MapSpikeService: 'tiles' (our map under the picture) or 'google' (Maps Static image; on failure this junction falls back to tiles)
 function setJvBg(b) { jvBg = b; if (jv) { jvRender(); clearTimeout(jvTimer); jvTimer = setTimeout(jvCover, 1500); } }
 function jvGoogle() { return jvBg === 'google' && jv && !jvNoG[jv.k]; }
@@ -633,7 +637,7 @@ function jvXY(p) {
 function jvLaneText(l) {
   if (!l || !l.f || !l.f.length) return '';
   var f = l.f.slice().sort(function (a, b) { return a - b; }), run = f[f.length - 1] - f[0] === f.length - 1;
-  return 'ใช้เลน ' + (f.length === 1 ? f[0] + 1 : run ? (f[0] + 1) + '–' + (f[f.length - 1] + 1) : f.map(function (i) { return i + 1; }).join(','));
+  return tx('Use lane ', 'ใช้เลน ') + (f.length === 1 ? f[0] + 1 : run ? (f[0] + 1) + '–' + (f[f.length - 1] + 1) : f.map(function (i) { return i + 1; }).join(','));
 }
 // px polyline -> the same line moved k px to the right of travel; with taper the move shrinks to 0 over the last taper px (the turn point)
 function jvOff(pts, k, taper) {
@@ -754,7 +758,7 @@ function jvRender() {
   var fr = document.getElementById('jv-frame'), bar = document.getElementById('jv-bar');
   fr.style.left = jvF.x + 'px'; fr.style.top = jvF.y + 'px'; fr.style.width = jvF.w + 'px'; fr.style.height = jvF.h + 'px';
   bar.style.left = jvF.x + 'px'; bar.style.top = jvF.y + 'px'; bar.style.width = jvF.w + 'px'; bar.style.height = '68px';
-  var lt = jvLaneText(L), t2 = o.n ? 'แล้ว ' + (JV_KIND[o.n.m] || '') : '';
+  var lt = jvLaneText(L), t2 = o.n ? tx('Then ', 'แล้ว ') + (JV_KIND[o.n.m] || '') : '';
   // jvDistText kept: a re-render (fallback, theme) must not blank the distance until the next fix
   bar.innerHTML = '<b id="jv-dist">' + jvDistText + '</b>' + (JV_KIND[o.m] || '') + (lt ? ' · ' + escHtml(lt) : '') +
     '<i>' + escHtml([o.r ? '→ ' + o.r : '', t2].filter(Boolean).join(' · ')) + '</i>';
@@ -762,7 +766,7 @@ function jvRender() {
 var jvDistText = '';
 function jvDraw(s) {
   if (!jvFramed) { jvFramed = true; drawView(jv.frame); }
-  var d = s.est < 0 ? '' : s.est >= 1000 ? (s.est / 1000).toFixed(1) + ' กม.' : Math.max(10, Math.round(s.est / 10) * 10) + ' ม.';
+  var d = s.est < 0 ? '' : s.est >= 1000 ? (s.est / 1000).toFixed(1) + tx(' km', ' กม.') : Math.max(10, Math.round(s.est / 10) * 10) + tx(' m', ' ม.');
   if (d !== jvDistText) { jvDistText = d; var el = document.getElementById('jv-dist'); if (el) el.textContent = d; }
   // the car: only while inside the frame (it comes in from below); the normal car icon sits at the car point, which is not here
   var car = document.getElementById('car'), p = jvXY([s.lat, s.lon]);

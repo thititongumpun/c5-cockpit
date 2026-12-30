@@ -1,11 +1,11 @@
 package app.ojapp
 
 import android.view.View
-private val RANGE_LABELS = listOf("ใกล้", "ปกติ", "กว้าง")
+private val RANGE_LABELS get() = listOf(tr("Near", "ใกล้"), tr("Normal", "ปกติ"), tr("Wide", "กว้าง"))
 
 internal fun MainActivity.mapView() = screen {
-        column("แผนที่บนหน้าปัด", 0,
-            switchRow("เต็มจอเมื่อขึ้นรถ", { Prefs.gaugeMapFullOnStart(context) }) {
+        column(tr("Cluster map", "แผนที่บนหน้าปัด"), 0,
+            switchRow(tr("Full screen at start", "เต็มจอเมื่อขึ้นรถ"), { Prefs.gaugeMapFullOnStart(context) }) {
                 val on = !Prefs.gaugeMapFullOnStart(context)
                 Prefs.setGaugeMapFullOnStart(context, on)
                 if (on) {
@@ -14,21 +14,21 @@ internal fun MainActivity.mapView() = screen {
                     ensureGaugeLocation()
                 }
                 NavBridge.poke()
-                setStatus(if (on) "เปิดแผนที่หน้าปัดเต็มจอเมื่อขึ้นรถ" else "ปิดการเปิดเต็มจออัตโนมัติ")
+                setStatus(if (on) tr("Cluster map will open full screen when you get in", "เปิดแผนที่หน้าปัดเต็มจอเมื่อขึ้นรถ") else tr("Automatic full screen off", "ปิดการเปิดเต็มจออัตโนมัติ"))
             },
             // Google's cluster map with our turn sign over it; off = the map we draw
-            showWhen({ GoogleCluster.available(this@mapView) }, switchRow("แผนที่ Google", { Prefs.googleMap(context) }) {
+            showWhen({ GoogleCluster.available(this@mapView) }, switchRow(tr("Google map", "แผนที่ Google"), { Prefs.googleMap(context) }) {
                 val on = !Prefs.googleMap(context)
                 Prefs.setGoogleMap(context, on); MapSpikeService.googleChanged()
-                setStatus(if (on) "หน้าปัดใช้แผนที่ Google" else "หน้าปัดใช้แผนที่ของ C5 App")
+                setStatus(if (on) tr("Cluster uses Google map", "หน้าปัดใช้แผนที่ Google") else tr("Cluster uses the C5 App map", "หน้าปัดใช้แผนที่ของ C5 App"))
             }),
             // owner 2026-12-28: rows that only change the map we draw show only while that map is the one in use
-            ownMapOnly(switchRow("แผนที่ออฟไลน์", { Prefs.offlineMap(context) }) { updateFlow.toggleOfflineMap() }),
-            ownMapOnly(button(false, { "อัปเดตแผนที่" }, { OfflineMap.thaiDate(OfflineMap.current(context)?.name) ?: "ยังไม่มีแผนที่" }) { updateFlow.checkMapUpdate(true) }), // #66: tap = check now
-            button(false, { "Home = ตรงนี้" }, { if (Prefs.home(context) == null) "not set" else "set" }) { setHomeHere() },
-            ownMapOnly(button(false, { "ไอคอนรถบนแผนที่" }, { CarIcon.NAMES[Prefs.carIcon(context)] ?: "ลูกศร" }) { carIcon.show() }),
-            ownMapOnly(button(false, { "ระยะมองแผนที่" }, { RANGE_LABELS[Prefs.mapRange(context)] }) {
-                val v = (Prefs.mapRange(context) + 1) % RANGE_LABELS.size; Prefs.setMapRange(context, v); MapSpikeService.rangeChanged(); setStatus("ระยะมองแผนที่: ${RANGE_LABELS[v]}")
+            ownMapOnly(switchRow(tr("Offline map", "แผนที่ออฟไลน์"), { Prefs.offlineMap(context) }) { updateFlow.toggleOfflineMap() }),
+            ownMapOnly(button(false, { tr("Update map", "อัปเดตแผนที่") }, { OfflineMap.thaiDate(OfflineMap.current(context)?.name) ?: tr("No map yet", "ยังไม่มีแผนที่") }) { updateFlow.checkMapUpdate(true) }), // #66: tap = check now
+            button(false, { tr("Set Home here", "Home = ตรงนี้") }, { if (Prefs.home(context) == null) "not set" else "set" }) { setHomeHere() },
+            ownMapOnly(button(false, { tr("Car icon on map", "ไอคอนรถบนแผนที่") }, { CarIcon.NAMES[Prefs.carIcon(context)] ?: tr("Arrow", "ลูกศร") }) { carIcon.show() }),
+            ownMapOnly(button(false, { tr("Map view range", "ระยะมองแผนที่") }, { RANGE_LABELS[Prefs.mapRange(context)] }) {
+                val v = (Prefs.mapRange(context) + 1) % RANGE_LABELS.size; Prefs.setMapRange(context, v); MapSpikeService.rangeChanged(); setStatus(tr("Map view range: ${RANGE_LABELS[v]}", "ระยะมองแผนที่: ${RANGE_LABELS[v]}"))
             }),
             // parking-osm: licence and source of the offline lots shown when TomTom has none (the map credits OpenStreetMap while they are drawn)
             owner(OwnerRow.PARKING_OSM) { button(false, { "ที่จอดรถ OpenStreetMap" }, { "สัญญาอนุญาต" }) { ask("ข้อมูลที่จอดรถ OpenStreetMap", osmNotice(), "ปิด") {} } },
@@ -38,13 +38,14 @@ internal fun MainActivity.mapView() = screen {
                 Prefs.setJunctionBg(context, v); setStatus("ภาพทางแยก: ${junctionBgLabel(v)}")
             }) },
         )
-        column("แอปนำทาง", 40,
+        column(tr("Navigation app", "แอปนำทาง"), 40,
             // parking-select: the driver map's P1..P5 for the confirmed destination, same order and numbers; shown only while it has lots
             *(if (Edition.shows(OwnerRow.PARKING_PICK)) parkingButtons() else emptyList()).toTypedArray(),
             // owner 2026-12-13: which Maps the map buttons open (launcher card, dock, ⌂, voice, EV, gesture); the other one is used when this one is not installed
-            showWhen({ twoMaps() }, button(false, { "ปุ่มแผนที่เปิด" }, { if (Prefs.mapsAuto(context)) "Maps Automotive" else "Google Maps" }) {
+            showWhen({ twoMaps() }, button(false, { tr("Map buttons open", "ปุ่มแผนที่เปิด") }, { if (Prefs.mapsAuto(context)) "Maps Automotive" else "Google Maps" }) {
                 val on = !Prefs.mapsAuto(context); Prefs.setMapsAuto(context, on)
-                setStatus("ปุ่มแผนที่เปิด " + if (on) "Maps Automotive" else "Google Maps")
+                val app = if (on) "Maps Automotive" else "Google Maps"
+                setStatus(tr("Map buttons open $app", "ปุ่มแผนที่เปิด $app"))
             }),
         )
         val nav = getChildAt(childCount - 1) // title without rows: hidden, its place kept

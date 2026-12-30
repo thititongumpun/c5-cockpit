@@ -56,7 +56,7 @@ object OfflineMap {
         return l > (dateOf(cur) ?: return false)
     }
 
-    private val MONTHS = listOf("ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.")
+    private val MONTHS get() = tr("Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec", "ม.ค.,ก.พ.,มี.ค.,เม.ย.,พ.ค.,มิ.ย.,ก.ค.,ส.ค.,ก.ย.,ต.ค.,พ.ย.,ธ.ค.").split(",")
     /** "thailand-20261125-z13.pmtiles" -> "25 พ.ย. 2026" (Gregorian year, as the owner asked); null for anything else. Pure. */
     fun thaiDate(file: String?): String? {
         val d = dateOf(file) ?: return null
@@ -130,7 +130,7 @@ object OfflineMap {
             if (current(ctx) != null || (lastAuto != 0L && now - lastAuto < 600_000)) return
             if (!unmeteredWifi(ctx)) return
             lastAuto = now
-        } else if (!allowMetered && !unmeteredWifi(ctx)) { say(ctx, "ต่อ Wi-Fi ก่อน (แผนที่ออฟไลน์ไม่โหลดผ่านเน็ตมือถือ)", "!"); return }
+        } else if (!allowMetered && !unmeteredWifi(ctx)) { say(ctx, tr("Connect to Wi-Fi first (the offline map does not download over mobile data)", "ต่อ Wi-Fi ก่อน (แผนที่ออฟไลน์ไม่โหลดผ่านเน็ตมือถือ)"), "!"); return }
         running = true
         val upd = current(ctx) != null // an update: the old file stays in use until the new one verifies
         Thread {
@@ -143,7 +143,7 @@ object OfflineMap {
                 else if (Prefs.offlineMap(ctx)) main.post { MapSpikeService.restart(ctx) } // the running gauge map re-reads the new file
                 log(ctx, "ready", current(ctx)?.name)
             } else if (!r.startsWith("Offline map up")) log(ctx, "fail", note = r)
-            say(ctx, if (r == READY) (if (upd) "แผนที่ใหม่พร้อมแล้ว" else "แผนที่ออฟไลน์พร้อมแล้ว · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า") else r, if (r == READY || r.startsWith("Offline map up")) "✓" else "!", 8000)
+            say(ctx, if (r == READY) (if (upd) tr("New map is ready", "แผนที่ใหม่พร้อมแล้ว") else tr("Offline map is ready · used the next time the cluster map opens", "แผนที่ออฟไลน์พร้อมแล้ว · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า")) else r, if (r == READY || r.startsWith("Offline map up")) "✓" else "!", 8000)
         }.start()
     }
 
@@ -167,7 +167,7 @@ object OfflineMap {
         if (have > mf.bytes) { part.delete(); have = 0 }
         val need = mf.bytes - have + MIN_FREE_EXTRA
         if (StatFs(ctx.filesDir.path).availableBytes < need)
-            return if (current(ctx) != null) "ที่ว่างไม่พอโหลดแผนที่ใหม่ (ต้องการ ${need / 1_000_000} MB)" else "Not enough space (need ${need / 1_000_000} MB)"
+            return if (current(ctx) != null) tr("Not enough space for the new map (need ${need / 1_000_000} MB)", "ที่ว่างไม่พอโหลดแผนที่ใหม่ (ต้องการ ${need / 1_000_000} MB)") else "Not enough space (need ${need / 1_000_000} MB)"
         log(ctx, "start", mf.file, current(ctx)?.name)
         val md = MessageDigest.getInstance("SHA-256")
         val buf = ByteArray(65536)

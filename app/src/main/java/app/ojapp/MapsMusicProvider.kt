@@ -105,7 +105,7 @@ class MapsMusicProvider : ContentProvider() {
         remember = { pkg -> context?.let { Prefs.setMapsMusicLast(it, pkg) } },
         start = { pkg -> context?.let { MapsMusic.start(it, pkg) } },
         icon = { pkg -> context?.let { MapsMusic.icon(it, pkg) } },
-        hint = { if (java.util.Locale.getDefault().language == "th") "แตะเพื่อเล่น" else "Tap to play" },
+        hint = { tr("Tap to play", "แตะเพื่อเล่น") },
     )
 
     private fun song(player: MapsMusic.Player): Map<String, Any?> {

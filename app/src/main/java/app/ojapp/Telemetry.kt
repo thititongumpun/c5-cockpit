@@ -37,7 +37,7 @@ object Telemetry {
     fun outText(): String? = outC?.let { "ข้างนอก ${fmt(it)} องศา" }
     fun cabinText(): String? = cabinC?.let { "ในรถ ${fmt(it)} องศา (ประมาณ)" }
     /** รถ tab value: `ข้างนอก 31°C · ในรถ 27°C`, null when neither is known. */
-    fun tempLine(): String? = listOfNotNull(outC?.let { "ข้างนอก ${fmt(it)}°C" }, cabinC?.let { "ในรถ ${fmt(it)}°C" }).joinToString(" · ").ifEmpty { null }
+    fun tempLine(): String? = listOfNotNull(outC?.let { tr("Outside ${fmt(it)}°C", "ข้างนอก ${fmt(it)}°C") }, cabinC?.let { tr("Inside ${fmt(it)}°C", "ในรถ ${fmt(it)}°C") }).joinToString(" · ").ifEmpty { null }
     /** IBS voltage [hi, lo] in volts, as engmode BatteryInfoActivityModel decodes it: (hi<<8 + lo) / 1024 + 3. Pure. */
     fun ibsVolts(v: IntArray): Double? = if (v.size < 2) null else Math.round((((v[0] shl 8) + v[1]) / 1024.0 + 3.0) * 100) / 100.0
     /** 12 V below 11.8 at READY means trouble: the DC-DC holds ~14 V while driving. With the car off readings sag, so no warning. Pure. */
@@ -148,7 +148,7 @@ object Telemetry {
         if (lowWarned || SystemClock.elapsedRealtime() - readyAt < 60_000L || !lowV12(v12, power)) return
         lowWarned = true
         write(c, "batt", linkedMapOf("what" to "low", "v" to v12))
-        StatusPills.say("แบต 12V ต่ำ $v12 V", "!", 0xFFFF5252.toInt(), 10_000L)
+        StatusPills.say(tr("12 V battery low: $v12 V", "แบต 12V ต่ำ $v12 V"), "!", 0xFFFF5252.toInt(), 10_000L)
     }
 
     private fun tire(c: Context, v: IntArray?) {

@@ -85,6 +85,6 @@ object Storage {
         } catch (t: Throwable) { denied = t.toString() }
         val report = fromPackages(fs?.availableBytes, fs?.totalBytes, pkgs, denied)
         appendLog(c, logFields(report) + if (denied != null) mapOf("error" to denied) else emptyMap())
-        return if (report.isEmpty) ReadResult.Error("พื้นที่เก็บ: ไม่มีข้อมูล ($denied)") else ReadResult.Ok(report)
+        return if (report.isEmpty) ReadResult.Error(tr("Storage: no data ($denied)", "พื้นที่เก็บ: ไม่มีข้อมูล ($denied)")) else ReadResult.Ok(report)
     }
 }

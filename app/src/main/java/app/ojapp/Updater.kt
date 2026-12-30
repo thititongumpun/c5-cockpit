@@ -10,7 +10,10 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-class VersionInfo(val code: Int, val name: String, val apk: String, val sha256: String, val notes: List<String> = emptyList())
+class VersionInfo(val code: Int, val name: String, val apk: String, val sha256: String, val notes: List<String> = emptyList(), val notesEn: List<String> = emptyList()) {
+    /** What the "new version" box lists: Thai when the system is Thai, else English; Thai too when the file has no English list. */
+    val shownNotes get() = if (java.util.Locale.getDefault().language == "th" || notesEn.isEmpty()) notes else notesEn
+}
 /** A parsed version.json and where it came from: download the APK from the same base, with the bearer when auth. */
 class Found(val info: VersionInfo, val base: String, val auth: Boolean)
 
@@ -32,11 +35,11 @@ object Updater {
     // shortcut: regex parse assumes flat version.json with no escaped quotes, fine for our own file.
     fun parse(json: String): VersionInfo? {
         fun s(k: String) = Regex("\"$k\"\\s*:\\s*\"([^\"]*)\"").find(json)?.groupValues?.get(1)
-        // optional "notes":["..",".."] written by .github/release-notes.py (no quote or bracket inside a note)
-        val notes = Regex("\"notes\"\\s*:\\s*\\[([^\\]]*)]").find(json)?.groupValues?.get(1)
+        // optional "notes" (Thai) and "notesEn":["..",".."] written by .github/release-notes.py (no quote or bracket inside a note)
+        fun list(k: String) = Regex("\"$k\"\\s*:\\s*\\[([^\\]]*)]").find(json)?.groupValues?.get(1)
             ?.let { Regex("\"([^\"]*)\"").findAll(it).map { m -> m.groupValues[1] }.toList() } ?: emptyList()
         val code = Regex("\"versionCode\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()
-        return VersionInfo(code ?: return null, s("versionName") ?: return null, s("apk") ?: return null, s("sha256") ?: return null, notes)
+        return VersionInfo(code ?: return null, s("versionName") ?: return null, s("apk") ?: return null, s("sha256") ?: return null, list("notes"), list("notesEn"))
     }
 
     /** Body of the "new version" box: version and size, then what is new (at most 6 lines, so the box fits the screen). */

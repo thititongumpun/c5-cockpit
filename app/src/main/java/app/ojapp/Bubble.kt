@@ -221,14 +221,14 @@ object Bubble {
             gravity = Gravity.CENTER_VERTICAL
             background = Ui.box(0xE6202428.toInt(), Ui.dp(c, SIZE) / 2)
             setPadding(gap / 2, gap / 2, gap / 2, gap / 2)
-            if (dockHidden) addView(Ui.text(c, "แถบล่าง", 17f, 0xFFFFFFFF.toInt(), bold = true).apply { // #52: the way back when the car's dock is hidden
-                contentDescription = "แสดงแถบล่าง"
+            if (dockHidden) addView(Ui.text(c, tr("Dock", "แถบล่าง"), 17f, 0xFFFFFFFF.toInt(), bold = true).apply { // #52: the way back when the car's dock is hidden
+                contentDescription = tr("Show the dock", "แสดงแถบล่าง")
                 gravity = Gravity.CENTER
                 background = Ui.box(0xFF1E8E3E.toInt(), item / 4)
                 setOnClickListener { closeRow(); Dock.on(c, Dock.Event.USER_OFF, "bubble") }
             }, LinearLayout.LayoutParams(item, item).apply { marginStart = gap / 2; marginEnd = gap / 2 })
             addView(Ui.text(c, "⌂", 40f, 0xFFFFFFFF.toInt(), bold = true).apply { // owner 2026-11-27: one tap back to the car's home screen
-                contentDescription = "กลับหน้าหลัก"
+                contentDescription = tr("Go home", "กลับหน้าหลัก")
                 gravity = Gravity.CENTER
                 background = Ui.box(TILE, item / 4)
                 setOnClickListener { closeRow(); goHome(c) }
@@ -248,7 +248,7 @@ object Bubble {
                 background = Ui.box(if (on) 0xFF1E8E3E.toInt() else TILE, item / 4)
                 setOnClickListener { closeRow(); GestureCam.runAction(c, a, -1) }
             }, LinearLayout.LayoutParams(item, item).apply { marginStart = gap / 2; marginEnd = gap / 2 })
-            if (apps.isEmpty() && !mic && acts.isEmpty()) addView(Ui.text(c, "ยังไม่เลือกแอป (Tools > ทริป)", 24f, 0xFFFFFFFF.toInt(), bold = true).apply {
+            if (apps.isEmpty() && !mic && acts.isEmpty()) addView(Ui.text(c, tr("No apps picked yet (C5 App > Windows > Bubble apps)", "ยังไม่เลือกแอป (Tools > ทริป)"), 24f, 0xFFFFFFFF.toInt(), bold = true).apply {
                 setPadding(gap / 2, 0, gap / 2, 0)
             })
             for ((pkg, icon) in apps) addView(ImageView(c).apply {
@@ -273,7 +273,7 @@ object Bubble {
                 }
             }, LinearLayout.LayoutParams(item, item).apply { marginStart = gap / 2; marginEnd = gap / 2 })
             addView(Ui.text(c, "⇆", 40f, 0xFFFFFFFF.toInt(), bold = true).apply {
-                contentDescription = "สลับแอป"
+                contentDescription = tr("Switch apps", "สลับแอป")
                 gravity = Gravity.CENTER
                 background = Ui.box(TILE, item / 4)
                 setOnClickListener { openSwitcherRow(c) }
@@ -350,7 +350,7 @@ object Bubble {
             background = Ui.box(0xE6202428.toInt(), Ui.dp(c, SIZE) / 2)
             setPadding(gap / 2, gap / 2, gap / 2, gap / 2)
             if (entries.isEmpty()) {
-                addView(Ui.text(c, "ไม่มีแอปที่เปิดอยู่", 24f, 0xFFFFFFFF.toInt(), bold = true).apply {
+                addView(Ui.text(c, tr("No open apps", "ไม่มีแอปที่เปิดอยู่"), 24f, 0xFFFFFFFF.toInt(), bold = true).apply {
                     setPadding(gap / 2, 0, gap / 2, 0)
                     setOnClickListener { closeRow() }
                 })

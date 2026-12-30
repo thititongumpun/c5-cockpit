@@ -33,9 +33,11 @@ object Ui {
 
     enum class Result { OK, BUSY, ERROR }
     private val ERR = Regex("error|skipped|timeout|refused|fail|mismatch|blocked|rejected|bad |not allowed|nothing saved|no gps|no settings|no app info|no consent|no networks|http \\d|ไม่สำเร็จ|ไม่มีสิทธิ์|หมดเวลา|ไม่พบข้อมูล|ไม่ได้", RegexOption.IGNORE_CASE)
+    // only when English is shown: a Thai car keeps the colours it had, also for untranslated English statuses
+    private val ERR_EN = Regex("could not|not found|no permission|timed out|cannot|denied", RegexOption.IGNORE_CASE)
     /** What a status text means, for the banner's mark and colour. shortcut: keyword guess over our own English status texts; give the actions a real result type if it mislabels. */
     fun result(msg: String) = when {
-        ERR.containsMatchIn(msg) -> Result.ERROR
+        ERR.containsMatchIn(msg) || (java.util.Locale.getDefault().language != "th" && ERR_EN.containsMatchIn(msg)) -> Result.ERROR
         msg.trimEnd().let { it.endsWith("...") || it.endsWith("\u2026") } || msg.contains("recording") -> Result.BUSY
         else -> Result.OK
     }
@@ -54,7 +56,7 @@ object Ui {
     }
 
     /**
-     * Two-part switch [ ปิด | เปิด ]. Each half is as tall as the track, so the touch target is the whole half.
+     * Two-part switch [ Off | On ] ([ ปิด | เปิด ]). Each half is as tall as the track, so the touch target is the whole half.
      * Returns the view and a function that shows a state. The lit half is filled; ring = off, bar = on, so colour is not the only cue.
      */
     fun segmented(c: Context, p: Palette, small: Boolean, onTap: (Boolean) -> Unit): Pair<View, (Boolean?) -> Unit> {
@@ -62,7 +64,7 @@ object Ui {
         val icon = dp(c, if (small) 22 else 26)
         val parts = listOf(true, false).map { left ->
             val mark = View(c)
-            val word = text(c, if (left) "ปิด" else "เปิด", if (small) 26f else 30f, p.muted, bold = true)
+            val word = text(c, if (left) tr("Off", "ปิด") else tr("On", "เปิด"), if (small) 26f else 30f, p.muted, bold = true)
             val fill = LinearLayout(c).apply {
                 gravity = Gravity.CENTER
                 addView(mark, LinearLayout.LayoutParams(if (left) icon else dp(c, 6), icon).apply { marginEnd = dp(c, 10) })

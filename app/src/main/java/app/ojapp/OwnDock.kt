@@ -29,9 +29,11 @@ import app.ojapp.GestureActions.Action as A
  * ([Dock.Event.OWN_DOCK_GONE]). Main thread only. Logs `event:"dock"` rows `what:"own"` / `"tap"`.
  */
 object OwnDock {
-    enum class Item(val glyph: String, val label: String) {
-        HOME("⌂", "หน้าหลัก"), APPS("▦", "แอป"), CAR("⚙", "ตั้งค่ารถ"), CARPLAY("◎", "CarPlay"),
-        NAVI("➤", "นำทาง"), QUICK("☰", "ตั้งค่าด่วน"), MUSIC("♫", "เพลง"), PHONE("✆", "โทรศัพท์")
+    enum class Item(val glyph: String, private val text: () -> String) {
+        HOME("⌂", { tr("Home", "หน้าหลัก") }), APPS("▦", { tr("Apps", "แอป") }), CAR("⚙", { tr("Car settings", "ตั้งค่ารถ") }), CARPLAY("◎", { "CarPlay" }),
+        NAVI("➤", { tr("Navigate", "นำทาง") }), QUICK("☰", { tr("Quick settings", "ตั้งค่าด่วน") }), MUSIC("♫", { tr("Music", "เพลง") }), PHONE("✆", { tr("Phone", "โทรศัพท์") });
+
+        val label get() = text()
     }
 
     private const val LAUNCHER = "com.desaysv.launcher"
@@ -215,10 +217,10 @@ object OwnDock {
         items(all.take(4))
         dockHud = Ui.text(c, "", 20f, theme.accent, true).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         root.addView(dockHud, LinearLayout.LayoutParams(0, -2, 2f)) // twice the right spacer: refusal messages stay whole
-        root.addView(tempGroup(c, "ผู้โดยสาร", A.TEMP_PASS_DOWN, A.TEMP_PASS_UP) { pas }, LinearLayout.LayoutParams(-2, -2))
+        root.addView(tempGroup(c, tr("Passenger", "ผู้โดยสาร"), A.TEMP_PASS_DOWN, A.TEMP_PASS_UP) { pas }, LinearLayout.LayoutParams(-2, -2))
         // fan / A/C: climate-blue fill while A/C is on, opens the sheet
         val fanVal = Ui.text(c, "—", 30f, theme.text, true).apply { gravity = Gravity.CENTER }
-        val fanLab = Ui.text(c, "พัดลม · A/C", 14f, theme.text2).apply { gravity = Gravity.CENTER }
+        val fanLab = Ui.text(c, tr("Fan · A/C", "พัดลม · A/C"), 14f, theme.text2).apply { gravity = Gravity.CENTER }
         val fanBtn = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; addView(fanVal); addView(fanLab)
             layoutParams = LinearLayout.LayoutParams(150, 72).apply { marginStart = 16; marginEnd = 16 }
@@ -231,7 +233,7 @@ object OwnDock {
             fanVal.text = fan?.takeIf { it > 0 }?.toString() ?: "—"; fanBtn.alpha = if (Telemetry.power == 2) 1f else 0.45f
         }
         root.addView(fanBtn)
-        root.addView(tempGroup(c, "คนขับ", A.TEMP_DRV_DOWN, A.TEMP_DRV_UP) { drv }, LinearLayout.LayoutParams(-2, -2))
+        root.addView(tempGroup(c, tr("Driver", "คนขับ"), A.TEMP_DRV_DOWN, A.TEMP_DRV_UP) { drv }, LinearLayout.LayoutParams(-2, -2))
         root.addView(View(c), LinearLayout.LayoutParams(0, 1, 1f))
         items(all.drop(4))
         return root
@@ -357,7 +359,7 @@ object OwnDock {
         val segs = (1..10).map { View(c).also { s -> bar.addView(s, LinearLayout.LayoutParams(18, 14).apply { marginStart = 2; marginEnd = 2 }) } }
         val fanCol = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            addView(Ui.text(c, "พัดลม", 18f, theme.text2).apply { gravity = Gravity.CENTER })
+            addView(Ui.text(c, tr("Fan", "พัดลม"), 18f, theme.text2).apply { gravity = Gravity.CENTER })
             addView(LinearLayout(c).apply {
                 gravity = Gravity.CENTER
                 addView(bigStep("−") { hvac(c, A.FAN_DOWN) }); addView(fanVal, LinearLayout.LayoutParams(110, -2)); addView(bigStep("+") { hvac(c, A.FAN_UP) })
@@ -381,23 +383,23 @@ object OwnDock {
         }
         val top = LinearLayout(c).apply {
             gravity = Gravity.CENTER
-            addView(temp("ผู้โดยสาร", A.TEMP_PASS_DOWN, A.TEMP_PASS_UP) { pas }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(temp(tr("Passenger", "ผู้โดยสาร"), A.TEMP_PASS_DOWN, A.TEMP_PASS_UP) { pas }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(fanCol, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(temp("คนขับ", A.TEMP_DRV_DOWN, A.TEMP_DRV_UP) { drv }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(temp(tr("Driver", "คนขับ"), A.TEMP_DRV_DOWN, A.TEMP_DRV_UP) { drv }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         val toggles = LinearLayout(c).apply {
             gravity = Gravity.CENTER
             val cell = { LinearLayout.LayoutParams(220, 84).apply { marginStart = 12; marginEnd = 12 } }
             addView(toggle("A/C", A.AC_TOGGLE) { ac == 1 }, cell())
             addView(toggle("Auto", A.AUTO_TOGGLE) { auto == 1 }, cell())
-            addView(toggle("หมุนเวียน", A.RECIRC_TOGGLE) { recirc == 0 }, cell()) // read 0 = recirculating inside, 1 / 2 = outside air
+            addView(toggle(tr("Recirculate", "หมุนเวียน"), A.RECIRC_TOGGLE) { recirc == 0 }, cell()) // read 0 = recirculating inside, 1 / 2 = outside air
         }
         sheetHud = Ui.text(c, "", 22f, theme.accent, true).apply { gravity = Gravity.CENTER; maxLines = 1 }
         val close = Ui.text(c, "⌄", 34f, theme.text2, true).apply { gravity = Gravity.CENTER; background = Ui.box(theme.button, 14); setOnClickListener { closeSheet() } }
         val header = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(HomeTheme.chip(c, "A1", theme.climate), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = 12 })
-            addView(Ui.text(c, "แอร์", 24f, theme.text, true), LinearLayout.LayoutParams(0, -2, 1f))
+            addView(Ui.text(c, tr("Climate", "แอร์"), 24f, theme.text, true), LinearLayout.LayoutParams(0, -2, 1f))
             addView(close, LinearLayout.LayoutParams(96, 52))
         }
         return LinearLayout(c).apply {

@@ -30,4 +30,14 @@ class UiTest {
         assertTrue(Ui.bannerMs(Ui.Result.ERROR) > Ui.bannerMs(Ui.Result.OK))
         assertTrue("busy waits for its result", Ui.bannerMs(Ui.Result.BUSY) > Ui.bannerMs(Ui.Result.ERROR))
     }
+
+    @Test fun englishErrorWordsCountOnlyInEnglish() {
+        assertEquals(Ui.Result.OK, Ui.result("DMS: request timed out")) // Thai car: as before
+        val was = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.ENGLISH)
+            assertEquals(Ui.Result.ERROR, Ui.result("DMS: request timed out"))
+            assertEquals(Ui.Result.ERROR, Ui.result("Cannot install แผนที่: x")) // Thai data inside an English error
+        } finally { java.util.Locale.setDefault(was) }
+    }
 }

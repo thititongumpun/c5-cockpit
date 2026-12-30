@@ -5,29 +5,31 @@ package app.ojapp
  * Car broadcasts `gesture = fingers * 100 + dir` (fingers 2..4; dir 0 left, 1 right, 2 down, 3 up).
  */
 object GestureActions {
-    enum class Action(val label: String) {
-        NONE("ไม่ทำอะไร"),
-        CAMERA_360("กล้อง 360"),
-        TEMP_DRV_UP("แอร์: อุณหภูมิคนขับ +1°C"),
-        TEMP_DRV_DOWN("แอร์: อุณหภูมิคนขับ −1°C"),
-        TEMP_PASS_UP("แอร์: อุณหภูมิผู้โดยสาร +1°C"),
-        TEMP_PASS_DOWN("แอร์: อุณหภูมิผู้โดยสาร −1°C"),
-        FAN_UP("แอร์: พัดลม +1"),
-        FAN_DOWN("แอร์: พัดลม −1"),
-        AC_TOGGLE("แอร์: สลับ A/C"),
-        AUTO_TOGGLE("แอร์: สลับ Auto"),
-        RECIRC_TOGGLE("แอร์: สลับอากาศหมุนเวียน"),
-        DOCK_TOGGLE("แถบล่าง ซ่อน/แสดง"), // #52: needs the bubble (refuses otherwise)
-        HOME("กลับหน้าหลัก"),
-        BACK("ย้อนกลับ"),
-        OPEN_MAPS("เปิด Google Maps"),
-        NAV_HOME("นำทางกลับบ้าน"),
-        VOICE("ผู้ช่วยเสียง Gemini"),
-        GAUGE_MAP_TOGGLE("แผนที่หน้าปัด เปิด/ปิด"),
-        EV_TOGGLE("สถานีชาร์จบนหน้าปัด เปิด/ปิด"),
-        DMS_OFF("ปิด DMS"),
-        MEDIA_PLAY_PAUSE("เพลง เล่น/หยุด"),
-        MEDIA_NEXT("เพลงถัดไป"),
+    enum class Action(private val text: () -> String) {
+        NONE({ tr("Do nothing", "ไม่ทำอะไร") }),
+        CAMERA_360({ tr("360 camera", "กล้อง 360") }),
+        TEMP_DRV_UP({ tr("Climate: driver +1°C", "แอร์: อุณหภูมิคนขับ +1°C") }),
+        TEMP_DRV_DOWN({ tr("Climate: driver −1°C", "แอร์: อุณหภูมิคนขับ −1°C") }),
+        TEMP_PASS_UP({ tr("Climate: passenger +1°C", "แอร์: อุณหภูมิผู้โดยสาร +1°C") }),
+        TEMP_PASS_DOWN({ tr("Climate: passenger −1°C", "แอร์: อุณหภูมิผู้โดยสาร −1°C") }),
+        FAN_UP({ tr("Climate: fan +1", "แอร์: พัดลม +1") }),
+        FAN_DOWN({ tr("Climate: fan −1", "แอร์: พัดลม −1") }),
+        AC_TOGGLE({ tr("Climate: toggle A/C", "แอร์: สลับ A/C") }),
+        AUTO_TOGGLE({ tr("Climate: toggle Auto", "แอร์: สลับ Auto") }),
+        RECIRC_TOGGLE({ tr("Climate: toggle recirculation", "แอร์: สลับอากาศหมุนเวียน") }),
+        DOCK_TOGGLE({ tr("Hide or show dock", "แถบล่าง ซ่อน/แสดง") }), // #52: needs the bubble (refuses otherwise)
+        HOME({ tr("Go home", "กลับหน้าหลัก") }),
+        BACK({ tr("Back", "ย้อนกลับ") }),
+        OPEN_MAPS({ tr("Open Google Maps", "เปิด Google Maps") }),
+        NAV_HOME({ tr("Navigate home", "นำทางกลับบ้าน") }),
+        VOICE({ tr("Gemini voice assistant", "ผู้ช่วยเสียง Gemini") }),
+        GAUGE_MAP_TOGGLE({ tr("Cluster map on/off", "แผนที่หน้าปัด เปิด/ปิด") }),
+        EV_TOGGLE({ tr("Chargers on cluster on/off", "สถานีชาร์จบนหน้าปัด เปิด/ปิด") }),
+        DMS_OFF({ tr("Turn off DMS", "ปิด DMS") }),
+        MEDIA_PLAY_PAUSE({ tr("Play or pause music", "เพลง เล่น/หยุด") }),
+        MEDIA_NEXT({ tr("Next track", "เพลงถัดไป") });
+
+        val label get() = text()
     }
 
     val CODES: List<Int> = listOf(200, 201, 202, 203, 300, 301, 302, 303, 400, 401, 402, 403)
@@ -75,14 +77,14 @@ object GestureActions {
         if (decode(code) == null) Action.NONE else map[code] ?: default(code)
 
     fun gestureLabel(code: Int): String {
-        val (fingers, dir) = decode(code) ?: return if (code / 100 in 2..4 && code % 100 == HOLD) "${code / 100} นิ้ว ค้าง" else code.toString()
-        return "$fingers นิ้ว ${DIR_ARROW[dir]}"
+        val (fingers, dir) = decode(code) ?: return if (code / 100 in 2..4 && code % 100 == HOLD) tr("${code / 100} fingers hold", "${code / 100} นิ้ว ค้าง") else code.toString()
+        return tr("$fingers fingers ${DIR_ARROW[dir]}", "$fingers นิ้ว ${DIR_ARROW[dir]}")
     }
 
     /** Warning shown in the picker for gestures the car itself also uses. (The JaecooApp warning on 300/301/303 was removed,
      *  owner 2026-11-26: nothing is set there, so it only confused.) 201 (2 fingers →) dropped, owner 2026-11-27: the car no longer uses it (#71). */
     fun warning(code: Int): String? = when (code) {
-        200 -> "รถใช้ส่งแผนที่ไปหน้าปัด"
+        200 -> tr("The car uses this to send the map to the cluster", "รถใช้ส่งแผนที่ไปหน้าปัด")
         else -> null
     }
 
@@ -95,14 +97,14 @@ object GestureActions {
 
     /** Short tile text for the picker: "แอร์: อุณหภูมิคนขับ +1°C" → "คนขับ +1°C". Pure. */
     fun shortLabel(a: Action): String = when (a) {
-        Action.NONE -> "ยังไม่ตั้ง"
-        Action.AC_TOGGLE -> "A/C เปิด/ปิด"
-        Action.AUTO_TOGGLE -> "Auto เปิด/ปิด"
-        Action.RECIRC_TOGGLE -> "อากาศหมุนเวียน"
-        Action.GAUGE_MAP_TOGGLE -> "แผนที่หน้าปัด"
-        Action.EV_TOGGLE -> "สถานีชาร์จ"
+        Action.NONE -> tr("Not set", "ยังไม่ตั้ง")
+        Action.AC_TOGGLE -> tr("A/C on/off", "A/C เปิด/ปิด")
+        Action.AUTO_TOGGLE -> tr("Auto on/off", "Auto เปิด/ปิด")
+        Action.RECIRC_TOGGLE -> tr("Recirculate", "อากาศหมุนเวียน")
+        Action.GAUGE_MAP_TOGGLE -> tr("Cluster map", "แผนที่หน้าปัด")
+        Action.EV_TOGGLE -> tr("Chargers", "สถานีชาร์จ")
         Action.VOICE -> "Gemini"
         Action.OPEN_MAPS -> "Google Maps"
-        else -> a.label.removePrefix("แอร์: ").removePrefix("อุณหภูมิ")
+        else -> a.label.removePrefix(tr("Climate: ", "แอร์: ")).removePrefix(tr("", "อุณหภูมิ")).replaceFirstChar { it.uppercase() }
     }
 }

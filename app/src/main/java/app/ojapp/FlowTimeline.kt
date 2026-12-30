@@ -55,12 +55,12 @@ class FlowTimeline(val secs: IntArray = IntArray(5), var width: Int = 1, val buc
         } catch (_: Exception) { null }
 
         private fun dur(s: Int) = when {
-            s < 60 -> "$s วิ"
-            s % 60 == 0 -> "${s / 60} นาที"
-            else -> "${s / 60} นาที ${s % 60} วิ"
+            s < 60 -> tr("$s s", "$s วิ")
+            s % 60 == 0 -> tr("${s / 60} min", "${s / 60} นาที")
+            else -> tr("${s / 60} min ${s % 60} s", "${s / 60} นาที ${s % 60} วิ")
         }
 
         /** "regen 6 นาที 42 วิ · ปล่อยไหล 3 นาที · จอด 5 นาที" from the saved seconds [secs] (DCRSU order). */
-        fun summary(secs: List<Int>) = "regen ${dur(secs[REGEN])} · ปล่อยไหล ${dur(secs[COAST])} · จอด ${dur(secs[STOP])}"
+        fun summary(secs: List<Int>) = tr("regen ${dur(secs[REGEN])} · coasting ${dur(secs[COAST])} · stopped ${dur(secs[STOP])}", "regen ${dur(secs[REGEN])} · ปล่อยไหล ${dur(secs[COAST])} · จอด ${dur(secs[STOP])}")
     }
 }

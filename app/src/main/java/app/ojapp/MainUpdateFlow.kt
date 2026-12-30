@@ -60,7 +60,7 @@ internal class MainUpdateFlow(private val a: MainActivity) {
             // owner 2026-11-29: notice only, nothing downloads until อัปเดตเลย (was: auto download, #26)
             asking = true
             logRow("update", linkedMapOf("what" to "notice", "code" to v.code, "bytes" to bytes))
-            ask("มี C5 App รุ่นใหม่", Updater.noticeBody(v.name, sizeText(bytes), v.notes), "อัปเดตเลย", "อัปเดตทีหลัง", {
+            ask(tr("New C5 App version", "มี C5 App รุ่นใหม่"), Updater.noticeBody(v.name, sizeText(bytes), v.shownNotes), tr("Update now", "อัปเดตเลย"), tr("Update later", "อัปเดตทีหลัง"), {
                 asking = false
                 Prefs.setSkippedUpdate(this, v.code); Prefs.setUpdateLaterAt(this, System.currentTimeMillis())
                 logRow("update", linkedMapOf("what" to "later", "code" to v.code))
@@ -79,12 +79,12 @@ internal class MainUpdateFlow(private val a: MainActivity) {
     /** #66: map.json check; non-forced = the once-a-day open check. */
     fun checkMapUpdate(force: Boolean) {
         with(a) {
-            if (force && OfflineMap.running) { setStatus("กำลังโหลดแผนที่อยู่"); return }
+            if (force && OfflineMap.running) { setStatus(tr("A map download is running", "กำลังโหลดแผนที่อยู่")); return }
             OfflineMap.check(this, force) { mf, failed ->
                 when {
                     mf != null -> if (resumed && !isFinishing) askMapUpdate(mf)
-                    failed -> setStatus("เช็กแผนที่ไม่ได้ ลองใหม่ภายหลัง")
-                    else -> setStatus("แผนที่ล่าสุดแล้ว")
+                    failed -> setStatus(tr("Cannot check for a map, try again later", "เช็กแผนที่ไม่ได้ ลองใหม่ภายหลัง"))
+                    else -> setStatus(tr("The map is up to date", "แผนที่ล่าสุดแล้ว"))
                 }
             }
         }
@@ -95,10 +95,10 @@ internal class MainUpdateFlow(private val a: MainActivity) {
             val wifi = OfflineMap.unmeteredWifi(this)
             val mb = mf.bytes / 1_000_000
             OfflineMap.log(this, "ask", mf.file, if (wifi) "wifi" else "metered")
-            ask("มีแผนที่ใหม่", "แผนที่ ${OfflineMap.thaiDate(mf.file)} · $mb MB" + if (wifi) "" else "\nโหลดตอนนี้จะใช้เน็ตมือถือ/hotspot ประมาณ $mb MB",
-                "โหลดเลย", if (wifi) "ไว้ทีหลัง" else "รอ Wi-Fi", {
+            ask(tr("New map available", "มีแผนที่ใหม่"), tr("Map ${OfflineMap.thaiDate(mf.file)} · $mb MB", "แผนที่ ${OfflineMap.thaiDate(mf.file)} · $mb MB") + if (wifi) "" else tr("\nDownloading now uses about $mb MB of mobile/hotspot data", "\nโหลดตอนนี้จะใช้เน็ตมือถือ/hotspot ประมาณ $mb MB"),
+                tr("Download now", "โหลดเลย"), if (wifi) tr("Later", "ไว้ทีหลัง") else tr("Wait for Wi-Fi", "รอ Wi-Fi"), {
                     OfflineMap.log(this, "choice", mf.file, if (wifi) "later" else "wait")
-                    if (!wifi) { Prefs.setMapWanted(this, mf.file); setStatus("จะโหลดแผนที่ใหม่ตอนต่อ Wi-Fi") }
+                    if (!wifi) { Prefs.setMapWanted(this, mf.file); setStatus(tr("The new map downloads when Wi-Fi connects", "จะโหลดแผนที่ใหม่ตอนต่อ Wi-Fi")) }
                 }) { OfflineMap.log(this, "choice", mf.file, "now"); OfflineMap.start(this, auto = false, allowMetered = true) }
         }
     }
@@ -107,8 +107,8 @@ internal class MainUpdateFlow(private val a: MainActivity) {
     fun toggleOfflineMap() {
         with(a) {
             when {
-                Prefs.offlineMap(this) -> { Prefs.setOfflineMap(this, false); setStatus("แผนที่ออนไลน์ (OSM) · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า") }
-                OfflineMap.current(this) != null -> { Prefs.setOfflineMap(this, true); setStatus("แผนที่ออฟไลน์ · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า") }
+                Prefs.offlineMap(this) -> { Prefs.setOfflineMap(this, false); setStatus(tr("Online map (OSM) · used the next time the cluster map opens", "แผนที่ออนไลน์ (OSM) · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า")) }
+                OfflineMap.current(this) != null -> { Prefs.setOfflineMap(this, true); setStatus(tr("Offline map · used the next time the cluster map opens", "แผนที่ออฟไลน์ · ใช้ตอนเปิดแผนที่หน้าปัดครั้งหน้า")) }
                 else -> OfflineMap.start(this, auto = false)
             }
         }

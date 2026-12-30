@@ -63,12 +63,12 @@ object TripRecorder {
     /** Starts recording. [auto] = begun by READY, not by the button. */
     fun start(ctx: Context, auto: Boolean, why: String): String {
         val c = ctx.applicationContext
-        if (active != null) return "ทริป: กำลังบันทึกอยู่แล้ว"
+        if (active != null) return tr("Trip: already in progress", "ทริป: กำลังบันทึกอยู่แล้ว")
         active = ActiveTrip(System.currentTimeMillis(), auto)
         saveActive(c)
         log(c, linkedMapOf("what" to "start", "auto" to auto, "why" to why))
         listen(c)
-        return "ทริป: เริ่มบันทึก"
+        return tr("Trip: started", "ทริป: เริ่มบันทึก")
     }
 
     /** Reads the current counters once (so the first delta is right), then follows the change feed. */
@@ -120,7 +120,7 @@ object TripRecorder {
     /** Stops recording and keeps the trip unless it is shorter than the car's 0.1 km resolution. */
     fun end(ctx: Context, why: String): String {
         val c = ctx.applicationContext
-        val a = active ?: return "ทริป: ไม่ได้บันทึกอยู่"
+        val a = active ?: return tr("Trip: cannot end, none in progress", "ทริป: ไม่ได้บันทึกอยู่")
         sampler?.stop(); sampler = null
         watch?.stop(); watch = null; socWatch?.stop(); socWatch = null; active = null
         saveActive(c)
@@ -135,7 +135,7 @@ object TripRecorder {
             "regen_s" to fs[FlowTimeline.REGEN], "stop_s" to fs[FlowTimeline.STOP], "unknown_s" to fs[FlowTimeline.UNKNOWN], "trip_s" to (t.endMs - t.id) / 1000))
         log(c, linkedMapOf("what" to "end", "why" to why, "km" to t.km, "kwh" to t.kwh, "soc0" to a.socFirst, "soc1" to a.socLast, "socKwh" to a.socKwh(), "avg82" to a.avg82, "avg81" to a.avg81, "cost" to t.cost, "max" to t.maxKmh, "min" to (t.endMs - t.id) / 60_000, "saved" to keep,
             "model_kwh" to a.energy.wh / 1000, "model_km" to a.energy.km, "model_ok" to (t.modelWh != null), "factor" to energyFactor?.value))
-        return if (keep) "ทริป: จบ ${"%.1f".format(t.km)} กม." else "ทริป: ไม่บันทึก (สั้นกว่า 0.1 กม.)"
+        return if (keep) tr("Trip: ended, ${"%.1f".format(t.km)} km", "ทริป: จบ ${"%.1f".format(t.km)} กม.") else tr("Trip: not kept (shorter than 0.1 km)", "ทริป: ไม่บันทึก (สั้นกว่า 0.1 กม.)")
     }
 
     /** Picks up a trip that was running when the process restarted; one older than 12 h is closed. */

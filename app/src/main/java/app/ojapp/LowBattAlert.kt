@@ -33,7 +33,7 @@ object LowBattAlert {
         val voice = !Edition.PUBLIC && Prefs.lowBattVoice(c) && Prefs.lowBattToday(c, day) < DAILY_MAX // public: no assistant, local warning only
         ProbeLog.post(c, "route", linkedMapOf("what" to "lowbatt", "pct" to pct, "remain" to remainM, "dest" to label, "voice" to voice))
         if (!voice) {
-            StatusPills.say(if (pct != null && pct < 0) "แบตไม่พอถึงปลายทาง" else "แบตถึงปลายทาง ~$pct%", "!", 0xFFFFC400.toInt(), 10_000L)
+            StatusPills.say(if (pct != null && pct < 0) tr("Battery will not reach the destination", "แบตไม่พอถึงปลายทาง") else tr("Battery at destination ~$pct%", "แบตถึงปลายทาง ~$pct%"), "!", 0xFFFFC400.toInt(), 10_000L)
             return
         }
         Prefs.bumpLowBatt(c, day)

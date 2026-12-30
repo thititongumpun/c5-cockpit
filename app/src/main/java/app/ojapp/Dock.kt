@@ -43,12 +43,12 @@ object Dock {
         val act = decide(event, Prefs.dockHidden(c), bubbleUp(c), ownDockUp(c))
         val text = when (act) {
             Act.NOTHING -> return ""
-            Act.REFUSE -> "ซ่อนแถบล่างไม่ได้: เปิด วงทางลัด ก่อน (ใช้เรียกแถบกลับ)"
-            Act.HIDE -> send(c, 1, why)?.let { "ซ่อนแถบล่างไม่สำเร็จ: $it" } ?: run { Prefs.setDockHidden(c, true); "ซ่อนแถบล่างแล้ว · เรียกกลับ: วงทางลัด → แถบล่าง" }
-            Act.SHOW -> send(c, 2, why)?.let { "แสดงแถบล่างไม่สำเร็จ: $it" } ?: run { Prefs.setDockHidden(c, false); "แสดงแถบล่างแล้ว" } // flag kept on failure so START retries
+            Act.REFUSE -> tr("Cannot hide the dock: turn on the shortcut bubble first (it brings the dock back)", "ซ่อนแถบล่างไม่ได้: เปิด วงทางลัด ก่อน (ใช้เรียกแถบกลับ)")
+            Act.HIDE -> send(c, 1, why)?.let { tr("Could not hide the dock: $it", "ซ่อนแถบล่างไม่สำเร็จ: $it") } ?: run { Prefs.setDockHidden(c, true); tr("Dock hidden · to get it back: shortcut bubble → Dock", "ซ่อนแถบล่างแล้ว · เรียกกลับ: วงทางลัด → แถบล่าง") }
+            Act.SHOW -> send(c, 2, why)?.let { tr("Could not show the dock: $it", "แสดงแถบล่างไม่สำเร็จ: $it") } ?: run { Prefs.setDockHidden(c, false); tr("Dock shown", "แสดงแถบล่างแล้ว") } // flag kept on failure so START retries
         }
         log(c, act, event, why)
-        if (say) StatusPills.say(text, if (act == Act.REFUSE || text.contains("ไม่สำเร็จ")) "!" else "✓",
+        if (say) StatusPills.say(text, if (act == Act.REFUSE || Ui.result(text) == Ui.Result.ERROR) "!" else "✓",
             if (act == Act.REFUSE) 0xFFFF5252.toInt() else 0xFF3DDC84.toInt(), 4000)
         return text
     }

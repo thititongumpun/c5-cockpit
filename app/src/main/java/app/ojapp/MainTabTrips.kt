@@ -8,8 +8,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 
 /** The two lists of the ทริป tab. They never share the list area, and each clears only its own store. */
-internal enum class TripsPage(val label: String) {
-    TRIPS("ทริป"), CHARGES("ชาร์จ");
+internal enum class TripsPage(private val text: () -> String) {
+    TRIPS({ tr("Trips", "ทริป") }), CHARGES({ tr("Charging", "ชาร์จ") });
+    val label get() = text()
     fun tabText(n: Int) = "$label  $n"
 }
 
@@ -17,13 +18,13 @@ internal class ClearAsk(val title: String, val body: String, val ok: String)
 
 /** Confirm text for the list on screen; null when that list is empty, so the other one is never offered for deletion. */
 internal fun tripsClearAsk(page: TripsPage, trips: Int, charges: Int): ClearAsk? = when (page) {
-    TripsPage.TRIPS -> if (trips == 0) null else ClearAsk("ล้างทริปทั้งหมด?", "ลบ $trips ทริป (ประวัติชาร์จยังอยู่) ลบแล้วกู้คืนไม่ได้", "ล้างทริป")
-    TripsPage.CHARGES -> if (charges == 0) null else ClearAsk("ล้างประวัติชาร์จ?", "ลบ $charges ครั้ง (ทริปยังอยู่) ลบแล้วกู้คืนไม่ได้", "ล้างชาร์จ")
+    TripsPage.TRIPS -> if (trips == 0) null else ClearAsk(tr("Clear all trips?", "ล้างทริปทั้งหมด?"), tr("Delete $trips trips (charging history stays). You cannot undo this.", "ลบ $trips ทริป (ประวัติชาร์จยังอยู่) ลบแล้วกู้คืนไม่ได้"), tr("Clear trips", "ล้างทริป"))
+    TripsPage.CHARGES -> if (charges == 0) null else ClearAsk(tr("Clear charging history?", "ล้างประวัติชาร์จ?"), tr("Delete $charges charging sessions (trips stay). You cannot undo this.", "ลบ $charges ครั้ง (ทริปยังอยู่) ลบแล้วกู้คืนไม่ได้"), tr("Clear charging", "ล้างชาร์จ"))
 }
 
 internal fun chargeTotalText(label: String, charges: List<Charge>, sinceMs: Long): String {
     val c = charges.filter { it.startMs >= sinceMs }
-    return "$label  ${c.size} ครั้ง  ~${"%.1f".format(java.util.Locale.US, c.sumOf { it.kwh })} kWh"
+    return tr("$label  ${c.size} charges  ~${"%.1f".format(java.util.Locale.US, c.sumOf { it.kwh })} kWh", "$label  ${c.size} ครั้ง  ~${"%.1f".format(java.util.Locale.US, c.sumOf { it.kwh })} kWh")
 }
 
 /**
@@ -33,13 +34,13 @@ internal fun chargeTotalText(label: String, charges: List<Charge>, sinceMs: Long
  */
 internal fun MainActivity.tripView() = screen {
     var page = TripsPage.TRIPS
-    val dateFmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("th"))
+    val dateFmt = java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale(tr("en", "th")))
     val today = Ui.text(context, "", 24f, p.ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val month = Ui.text(context, "", 24f, p.ink, bold = true).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
     val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val list = ScrollView(context).apply { addView(rows) }
     var sig = ""
-    fun totalText(label: String, t: TripStore.Totals) = "$label  ${t.count} ทริป  ${f1(t.km)} กม.  ${f1(t.kwh)} kWh  ${money(t.cost)}"
+    fun totalText(label: String, t: TripStore.Totals) = tr("$label  ${t.count} trips  ${f1(t.km)} km  ${f1(t.kwh)} kWh  ${money(t.cost)}", "$label  ${t.count} ทริป  ${f1(t.km)} กม.  ${f1(t.kwh)} kWh  ${money(t.cost)}")
 
     // same two-part bar as the EV filter: each half is a full-height touch target, the lit half is filled
     val segs = TripsPage.values().map { pg ->
@@ -56,11 +57,11 @@ internal fun MainActivity.tripView() = screen {
             addView(cell, LinearLayout.LayoutParams(0, -1, 1f))
         }
     }
-    val clear = button(false, { "ล้าง" + page.label }) {
+    val clear = button(false, { if (page == TripsPage.TRIPS) tr("Clear trips", "ล้างทริป") else tr("Clear charging", "ล้างชาร์จ") }) {
         val pg = page
         val a = tripsClearAsk(pg, TripRecorder.trips(context).size, ChargeLog.charges(context).size)
-        if (a == null) setStatus("${pg.label}: ไม่มีให้ล้าง")
-        else ask(a.title, a.body, a.ok) { if (pg == TripsPage.TRIPS) TripRecorder.clearAll(context) else ChargeLog.clear(context); setStatus("${pg.label}: ล้างแล้ว") }
+        if (a == null) setStatus(tr("${pg.label}: nothing to clear", "${pg.label}: ไม่มีให้ล้าง"))
+        else ask(a.title, a.body, a.ok) { if (pg == TripsPage.TRIPS) TripRecorder.clearAll(context) else ChargeLog.clear(context); setStatus(tr("${pg.label}: cleared", "${pg.label}: ล้างแล้ว")) }
     }
 
     refresh += {
@@ -74,30 +75,30 @@ internal fun MainActivity.tripView() = screen {
                 fl.second.text = pg.tabText(if (pg == TripsPage.TRIPS) trips.size else charges.size)
             }
             if (page == TripsPage.TRIPS) {
-                today.text = totalText("วันนี้", TripStore.totals(trips, day)); month.text = totalText("เดือนนี้", TripStore.totals(trips, mon))
+                today.text = totalText(tr("Today", "วันนี้"), TripStore.totals(trips, day)); month.text = totalText(tr("This month", "เดือนนี้"), TripStore.totals(trips, mon))
             } else {
-                today.text = chargeTotalText("วันนี้", charges, day); month.text = chargeTotalText("เดือนนี้", charges, mon)
+                today.text = chargeTotalText(tr("Today", "วันนี้"), charges, day); month.text = chargeTotalText(tr("This month", "เดือนนี้"), charges, mon)
             }
             val s = "$page:${trips.size}:${trips.firstOrNull()?.id}:${charges.size}:${charges.firstOrNull()?.startMs}"
             if (s != sig) { // rebuild only on a change, so the list keeps its scroll position
                 val turned = !sig.startsWith("$page:"); sig = s; rows.removeAllViews()
                 if (page == TripsPage.CHARGES) {
-                    if (charges.isEmpty()) rows.addView(Ui.text(context, "ยังไม่มีประวัติชาร์จ", 24f, p.muted).apply { setPadding(dp(22), dp(16), 0, 0) })
+                    if (charges.isEmpty()) rows.addView(Ui.text(context, tr("No charging history yet", "ยังไม่มีประวัติชาร์จ"), 24f, p.muted).apply { setPadding(dp(22), dp(16), 0, 0) })
                     charges.forEach { ch -> rows.addView(line {
                         background = Ui.box(p.tonal, dp(20)); setPadding(dp(22), 0, dp(22), 0)
                         addView(Ui.text(context, "${dateFmt.format(java.util.Date(ch.startMs))} → ${dateFmt.format(java.util.Date(ch.endMs))}", 24f, p.muted), lp(0, -2, 1f))
                         addView(Ui.text(context, "${f1(ch.fromPct)}→${f1(ch.toPct)}%  ~${f1(ch.kwh)} kWh", 24f, p.ink, bold = true), lp(-2, -2))
                     }, lp(-1, 66, top = 6)) }
                 } else {
-                    if (trips.isEmpty()) rows.addView(Ui.text(context, "ยังไม่มีทริป", 24f, p.muted).apply { setPadding(dp(22), dp(16), 0, 0) })
+                    if (trips.isEmpty()) rows.addView(Ui.text(context, tr("No trips yet", "ยังไม่มีทริป"), 24f, p.muted).apply { setPadding(dp(22), dp(16), 0, 0) })
                     trips.forEach { t -> rows.addView(col {
                         background = Ui.box(p.tonal, dp(20)); setPadding(dp(22), 0, dp(22), 0)
                         addView(line {
                             addView(Ui.text(context, dateFmt.format(java.util.Date(t.id)), 24f, p.muted), lp(190, -2))
-                            addView(Ui.text(context, "${f1(t.km)} กม.", 27f, p.ink, bold = true), lp(0, -2, 1f))
+                            addView(Ui.text(context, tr("${f1(t.km)} km", "${f1(t.km)} กม."), 27f, p.ink, bold = true), lp(0, -2, 1f))
                             addView(Ui.text(context, listOfNotNull(
                                 if (t.soc0 != null && t.soc1 != null) "${"%.1f".format(t.soc0)}→${"%.1f".format(t.soc1)}%" else null,
-                                t.kwh?.let { "${f1(it)} kWh" }, t.per100?.let { "${f1(it)}/100กม." }, t.cost?.let { money(it) }).joinToString("  "), 24f, p.ink), lp(-2, -2))
+                                t.kwh?.let { "${f1(it)} kWh" }, t.per100?.let { tr("${f1(it)}/100km", "${f1(it)}/100กม.") }, t.cost?.let { money(it) }).joinToString("  "), 24f, p.ink), lp(-2, -2))
                         }, lp(-1, 66))
                         if (t.flowSecs != null && t.flowLine != null) { // older trips have no timeline and keep the one-line row
                             addView(flowBar(t.flowLine), lp(-1, 10))
@@ -105,7 +106,7 @@ internal fun MainActivity.tripView() = screen {
                             setPadding(dp(22), 0, dp(22), dp(12))
                         }
                         setOnClickListener {
-                            ask("ลบทริปนี้?", "${dateFmt.format(java.util.Date(t.id))}  ${f1(t.km)} กม.", "ลบ") { TripRecorder.delete(context, t.id); setStatus("ทริป: ลบแล้ว") }
+                            ask(tr("Delete this trip?", "ลบทริปนี้?"), tr("${dateFmt.format(java.util.Date(t.id))}  ${f1(t.km)} km", "${dateFmt.format(java.util.Date(t.id))}  ${f1(t.km)} กม."), tr("Delete", "ลบ")) { TripRecorder.delete(context, t.id); setStatus(tr("Trips: deleted", "ทริป: ลบแล้ว")) }
                         }
                     }, lp(-1, -2, top = 6)) }
                 }
@@ -124,12 +125,12 @@ internal fun MainActivity.tripView() = screen {
         addView(list, lp(-1, 0, 1f, top = 4))
     }, lp(0, -1, 1f))
     addView(ScrollView(context).apply { addView(col { // right: trip controls and owner rows
-        addView(switchRow("ทริปอัตโนมัติ", { Prefs.tripAuto(context) }) { Prefs.setTripAuto(context, !Prefs.tripAuto(context)) }, lp(-1, 60))
+        addView(switchRow(tr("Automatic trips", "ทริปอัตโนมัติ"), { Prefs.tripAuto(context) }) { Prefs.setTripAuto(context, !Prefs.tripAuto(context)) }, lp(-1, 60))
         addView(line {
-            addView(button(false, { if (TripRecorder.isActive()) "จบทริป" else "เริ่มทริป" }, { if (TripRecorder.isActive()) "${f1(TripRecorder.liveKm())} กม." else "" }) {
+            addView(button(false, { if (TripRecorder.isActive()) tr("End trip", "จบทริป") else tr("Start trip", "เริ่มทริป") }, { if (TripRecorder.isActive()) tr("${f1(TripRecorder.liveKm())} km", "${f1(TripRecorder.liveKm())} กม.") else "" }) {
                 setStatus(if (TripRecorder.isActive()) TripRecorder.end(context, "manual") else TripRecorder.start(context, false, "manual"))
             }, lp(0, -1, 1f))
-            addView(button(false, { "ค่าไฟ" }, { Prefs.elecPrice(context).let { if (it > 0) "${"%.2f".format(it)} ฿/kWh" else "ยังไม่ตั้ง" } }) { askElecPrice() }, lp(0, -1, 1f, left = 8))
+            addView(button(false, { tr("Electricity", "ค่าไฟ") }, { Prefs.elecPrice(context).let { if (it > 0) "${"%.2f".format(it)} ฿/kWh" else tr("Not set", "ยังไม่ตั้ง") } }) { askElecPrice() }, lp(0, -1, 1f, left = 8))
         }, lp(-1, 76, top = 8))
         owner(OwnerRow.TELEGRAM) { switchRow("ส่งสรุปทริปเข้า Telegram", { Prefs.tgNotify(context) }) { Prefs.setTgNotify(context, !Prefs.tgNotify(context)) } }?.let { addView(it, lp(-1, 60, top = 8)) }
         owner(OwnerRow.PARKING_TG) { switchRow("ส่งที่จอดไป Telegram", { Prefs.tgParking(context) }) {

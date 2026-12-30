@@ -1,10 +1,20 @@
 # What's new
 
-A new version appears in the car by itself when it is on Wi-Fi: press `อัปเดตเลย` (Update now) in the `มี C5 App รุ่นใหม่` (A new C5 App version is available) box
+A new version appears in the car by itself when it is on Wi-Fi: press `Update now` (`อัปเดตเลย`) in the `New C5 App version` (`มี C5 App รุ่นใหม่`) box
+
+## 0.2.29976100: C5 App speaks English
+
+30 Dec 2026 · latest version
+
+### New
+
+- **C5 App is in English when the car is not set to Thai** With Thai set, everything stays as it was
+- **The turn card reads Google Maps in English** Distance, time left, arrival time and rerouting. Still to be confirmed in a car
+- **The new-version box lists the changes in English** When the car is not set to Thai. You see it from the version after this one
 
 ## 0.2.29976000: The music card stays with the app you heard last
 
-29 Dec 2026 · latest version
+29 Dec 2026
 
 ### Improved
 
@@ -21,7 +31,7 @@ A new version appears in the car by itself when it is on Wi-Fi: press `อัป
 
 - **Music card on the Google Maps map** The song that is playing shows on the centre-screen map with its cover, title and previous, play or pause, next. It works with any music app, not with video apps. You need the latest Google Maps from the C5 Store. Tested in one car with Spotify and YouTube Music
 - **Play on the card starts your last music app** When nothing plays, the card shows the music app you used last; press play to start it. Some apps may open without starting to play
-- **The new-version box says what is new** The `มี C5 App รุ่นใหม่` (A new C5 App version is available) box lists the changes under the version. You see it from the version after this one
+- **The new-version box says what is new** The `New C5 App version` (`มี C5 App รุ่นใหม่`) box lists the changes under the version. You see it from the version after this one
 
 ### Improved
 
@@ -33,11 +43,11 @@ A new version appears in the car by itself when it is on Wi-Fi: press `อัป
 
 ### New
 
-- **Google's map on the driver's screen** The route, your car and the arrival time from Google Maps, with C5 App's turn sign on top. Turn it on at แผนที่ (Map) → `แผนที่ Google` (Google map). It starts switched off. You need the latest Google Maps from the C5 Store, opened once on the centre screen with its setup finished; until then the map is plain grey. While it is on, C5 App's speed limit sign, junction picture, charger pins and parking pin do not show. If it cannot open, the driver's screen keeps C5 App's own map. Tested in one car only
+- **Google's map on the driver's screen** The route, your car and the arrival time from Google Maps, with C5 App's turn sign on top. Turn it on at Map (แผนที่) → `Google map` (`แผนที่ Google`). It starts switched off. You need the latest Google Maps from the C5 Store, opened once on the centre screen with its setup finished; until then the map is plain grey. While it is on, C5 App's speed limit sign, junction picture, charger pins and parking pin do not show. If it cannot open, the driver's screen keeps C5 App's own map. Tested in one car only
 
 ### Improved
 
-- **Shorter แผนที่ (Map) tab** It shows only the buttons that change the map in use, and `ปุ่มแผนที่เปิด` (Map button opens) only when two Google Maps apps are installed
+- **Shorter Map (แผนที่) tab** It shows only the buttons that change the map in use, and `Map buttons open` (`ปุ่มแผนที่เปิด`) only when two Google Maps apps are installed
 
 ## 0.2.29974300: All Google apps use MicroG 8
 
@@ -69,7 +79,7 @@ A new version appears in the car by itself when it is on Wi-Fi: press `อัป
 
 ### Improved
 
-- **Destination and line match Google Maps** The blue line on the driver's screen uses the same destination that Maps navigates to. It shows from the first trip. You need the latest Google Maps from the C5 Store (ระบบ (System) → `แอป` (Apps) → `อัปเดต` (Update))
+- **Destination and line match Google Maps** The blue line on the driver's screen uses the same destination that Maps navigates to. It shows from the first trip. You need the latest Google Maps from the C5 Store (System (ระบบ) → `แอป` (Apps) → `Update` (`อัปเดต`))
 - **No guessing the destination from its name** If a destination that matches Maps cannot be found, no line is drawn, instead of leading you to the wrong place
 
 ## 0.2.29949688: The C5 Store is the only store
@@ -87,11 +97,11 @@ A new version appears in the car by itself when it is on Wi-Fi: press `อัป
 
 ### New
 
-- **Hide and restore the car's original map** ระบบ (System) → `ซ่อนแผนที่เดิมของรถ` (Hide the car's original map). Turn the switch off when you want the original map back
+- **Hide and restore the car's original map** System (ระบบ) → `Hide the stock car map` (`ซ่อนแผนที่เดิมของรถ`). Turn the switch off when you want the original map back
 
 ### Improved
 
-- **Open the store from the System tab** ระบบ (System) → `เปิดร้าน` (Open store) takes you into the store at once
+- **Open the store from the System tab** System (ระบบ) → `Store` (`เปิดร้าน`) takes you into the store at once
 
 ## 0.2.29949619: Open the store with one tap
 
@@ -99,7 +109,7 @@ A new version appears in the car by itself when it is on Wi-Fi: press `อัป
 
 ### New
 
-- **No need to ask for a key or enter one** Tap `เปิดร้าน` (Open store) and you can use the C5 Store right away
+- **No need to ask for a key or enter one** Tap `Store` (`เปิดร้าน`) and you can use the C5 Store right away
 - **Install page shows the status step by step** You can see whether it is waiting for you to press Allow, downloading, sending the file or installing, and you can copy the log
 
 ## 0.2.29949564: New website
