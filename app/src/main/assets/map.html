@@ -139,9 +139,8 @@
   /* Google's cluster map lies under this page (GoogleCluster): see-through, only the turn sign and the full-screen next step stay */
   .signs,.signs body{background:transparent}
   .signs #v>*:not(#turn):not(#fguide){visibility:hidden!important}
-  .signs #v::before{content:"";position:absolute;left:0;top:0;width:100%;height:42px;background:#0b0f17} /* Android's caption bar (42 dp) on Google's floating window */
-  .signs .full #v::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:64px;background:#0b0f17} /* GoogleCluster.FULL_H: Google's map ends above the car's own icons */
-  .signs body:not(.full) #v::before{height:120px} /* the box: GoogleCluster.BOX_TOP + the caption bar */
+  .signs body.full.nav #v::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:64px;background:#0b0f17} /* GoogleCluster.FULL_END: Google's map ends above the car's own icons */
+  .signs body:not(.full) #v::before{content:"";position:absolute;left:0;top:0;width:100%;height:100px;background:#0b0f17} /* GoogleCluster.BOX_TOP */
   .signs body.nav:not(.full) #v::after{content:"";position:absolute;left:0;top:445px;width:100%;bottom:0;background:#0b0f17} /* GoogleCluster.BOX_BOTTOM while Maps guides: under the car's own hint. Without a route Google's map goes on to the round window's edge */
   .signs body.light.nav:not(.full) #v::after{background:#e8eaed} /* day: near Google's land colour, not a dark block under a light map */
   .signs body:not(.full) #turn{transform:translate(-50%,-50%) scale(.8)}
@@ -518,7 +517,7 @@ function drawTurn(s) {
   var full = document.body.classList.contains('full'), hh = full ? 48.75 : 39, far = cy() - (full ? 240 : 165),
       ty = Math.max(far, Math.min(y - 14 - hh, cy() - 40 - hh)), near = ty > far; // far: parked ahead of the car; near: rides just beyond the turn line
   band.style.display = near ? 'block' : 'none';
-  turn.style.top = (signs ? 174 : ty).toFixed(1) + 'px'; // Google keeps the car mid-map and its scale is unknown: as high as the round window (top at y 120) has room for its width
+  turn.style.top = (signs ? 154 : ty).toFixed(1) + 'px'; // Google keeps the car mid-map and its scale is unknown: as high as the round window (top at y 105) has room for its width
   turn.classList.toggle('near', near);
   document.getElementById('turn-dist').textContent = s.est >= 1000 ? (s.est / 1000).toFixed(1) + tx(' km', ' กม.') : Math.max(10, Math.round(s.est / 10) * 10) + tx(' m', ' ม.');
   turn.style.display = hasArrow ? 'flex' : 'none';

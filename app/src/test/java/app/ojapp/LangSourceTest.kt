@@ -19,7 +19,7 @@ class LangSourceTest {
         "VoiceTools.kt" to 107, "Bubble.kt" to 1, "PhoneShareActivity.kt" to 3, "TripResume.kt" to 4,
         // owner lines in public files: voice opening and plan, Device Owner / backup steps, TPMS pressures, voice temperature answers, search card
         // (RouteLine also has 1 line matched against Maps text)
-        "LowBattAlert.kt" to 3, "ServiceMode.kt" to 3, "StatusPills.kt" to 4, "Telemetry.kt" to 2, "RouteLine.kt" to 6,
+        "LowBattAlert.kt" to 3, "ServiceMode.kt" to 2, "StatusPills.kt" to 4, "Telemetry.kt" to 2, "RouteLine.kt" to 6,
         // matched against other apps (slice S3)
         "LauncherTap.kt" to 19, "Parking.kt" to 5, "TurnText.kt" to 7,
         // stored or logged values; Ui.kt = the Thai words of the ERR regex

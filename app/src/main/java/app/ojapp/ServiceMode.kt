@@ -77,7 +77,7 @@ object ServiceMode {
             null
         }
         step(out, tr("Show the dock", "แสดงแถบล่าง")) { Dock.on(c, Dock.Event.USER_OFF, "service", say = false); DockProbe.restore(c, "service"); null }
-        if (!Edition.PUBLIC) step(out, "แสดงแผนที่เดิมของรถ") { if (DeviceOwner.isOwner(c)) DeviceOwner.setMapsHidden(c, false, "service") else "ไม่ได้เป็น Device Owner" }
+        if (DeviceOwner.isOwner(c)) step(out, tr("Show the car's own maps", "แสดงแผนที่เดิมของรถ")) { DeviceOwner.setMapsHidden(c, false, "service") }
         step(out, tr("Restore floating windows", "คืนค่าหน้าต่างลอย")) {
             val list = freeformRestore(Freeform.decodeOrig(Prefs.freeformOrig(c)))
             if (list.isEmpty()) tr("Old floating window values cannot be restored: never saved (left on)", "ค่าหน้าต่างลอยเดิมไม่ได้บันทึกไว้ (เปิดไว้ตามเดิม)")

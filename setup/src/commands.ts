@@ -70,7 +70,13 @@ export function parseOwner(out: string): OwnerState {
   return lines.some((line) => /^Current Device Policy Manager state:\s*$/.test(line)) ? "none" : "unknown";
 }
 
-const ALLOWED = new Set([...GRANTS, ...CHECKS.map((c) => c.cmd),INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model", OWNER_STATE_CMD, OWNER_SET_CMD]);
+/** Android's refusal when an account (the Google sign-in in microG counts) is already on the car. */
+export const ownerBlockedByAccount = (out: string): boolean => out.includes("already some accounts");
+export const ACCOUNTS_CMD = "dumpsys account";
+/** Account types only: the names are e-mail addresses and owners paste this log into chats. */
+export const accountTypes = (out: string): string[] => [...new Set([...out.matchAll(/Account \{name=[^\r\n]*, type=([\w.]+)\}/g)].map((m) => m[1]))];
+
+const ALLOWED = new Set([...GRANTS, ...CHECKS.map((c) => c.cmd),INSTALL_CMD, CLEANUP_CMD, DUMPSYS_CMD, "pm path app.ojapp", MICROG_PATH_CMD, "getprop ro.product.model", OWNER_STATE_CMD, OWNER_SET_CMD, ACCOUNTS_CMD]);
 const PUSH_ALLOWED = new Set<string>([DEX_PATH, APK_PATH]);
 
 export const isAllowed = (cmd: string): boolean => ALLOWED.has(cmd);

@@ -3,7 +3,7 @@ import AdbWebCredentialStore from "@yume-chan/adb-credential-web";
 import { AdbDaemonWebUsbDeviceManager } from "@yume-chan/adb-daemon-webusb";
 import { ReadableStream } from "@yume-chan/stream-extra";
 import { L } from "./i18n";
-import { APK_PATH, CHECKS, CLEANUP_CMD, DEX_PATH, DUMPSYS_CMD, INSTALL_CMD, MICROG_PATH_CMD, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, parseOwner, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, sha256Hex, type Installed } from "./commands";
+import { ACCOUNTS_CMD, accountTypes, ownerBlockedByAccount, APK_PATH, CHECKS, CLEANUP_CMD, DEX_PATH, DUMPSYS_CMD, INSTALL_CMD, MICROG_PATH_CMD, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, parseOwner, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, sha256Hex, type Installed } from "./commands";
 
 export const PUBLIC = import.meta.env.VITE_PUBLIC === "1";
 let adb: Adb | undefined;
@@ -168,9 +168,11 @@ async function doOwner() {
   const out = await shell(OWNER_SET_CMD);
   say(out);
   const now = parseOwner(await shell(OWNER_STATE_CMD));
-  report(now === "c5"
-    ? L("✓ ตั้งสิทธิ์แล้ว · เปิด C5 App → ระบบ → ซ่อนแผนที่เดิมของรถ", "✓ Allowed · open C5 App → ระบบ (System) → ซ่อนแผนที่เดิมของรถ (Hide the factory maps)")
-    : L("ตั้งสิทธิ์ไม่สำเร็จ · Android อาจจำกัดการตั้งค่านี้เมื่อรถมีบัญชีหรือผู้ใช้อื่น · ดูรายละเอียดการติดตั้ง", "Not allowed · Android may refuse this when the car has an account or another user · see the install details"));
+  if (now === "c5") return report(L("✓ ตั้งสิทธิ์แล้ว · เปิด C5 App → ระบบ → ซ่อนแผนที่เดิมของรถ", "✓ Allowed · open C5 App → ระบบ (System) → ซ่อนแผนที่เดิมของรถ (Hide the factory maps)"));
+  if (!ownerBlockedByAccount(out)) return report(L("ตั้งสิทธิ์ไม่สำเร็จ · Android อาจจำกัดการตั้งค่านี้เมื่อรถมีบัญชีหรือผู้ใช้อื่น · ดูรายละเอียดการติดตั้ง", "Not allowed · Android may refuse this when the car has an account or another user · see the install details"));
+  const types = accountTypes(await shell(ACCOUNTS_CMD).catch(() => "")).join(", ");
+  report(L(`ตั้งสิทธิ์ไม่ได้: Android ไม่ยอมเมื่อรถมีบัญชีอยู่แล้ว${types ? ` (${types})` : ""} เช่นบัญชี Google ใน microG · ข้ามขั้นนี้ได้ ฟีเจอร์อื่นใช้ได้ปกติ`,
+    `Cannot allow it: Android refuses while the car has an account${types ? ` (${types})` : ""}, such as the Google account in microG · you can skip this step, everything else works`));
 }
 
 /** The installer connects, installs, and offers explicit Device Owner setup for native maps. */

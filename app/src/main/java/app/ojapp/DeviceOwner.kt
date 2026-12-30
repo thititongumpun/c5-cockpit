@@ -45,6 +45,8 @@ object DeviceOwner {
 
     /** Installed for this user, hidden ones included (isApplicationHidden says true for a package that does not exist). */
     private fun installed(c: Context, p: String) = try { c.packageManager.getApplicationInfo(p, PackageManager.MATCH_UNINSTALLED_PACKAGES).flags and ApplicationInfo.FLAG_INSTALLED != 0 } catch (_: Throwable) { false }
+    /** The car's own map apps that can still run: there for this user, enabled and not hidden. */
+    fun stockMaps(c: Context) = NATIVE_MAPS.filter { try { c.packageManager.getApplicationInfo(it, 0).enabled } catch (_: Throwable) { false } }
     fun mapsHidden(c: Context) = hidden(c).any { it.value }
 
     /** Hide or show the car's native map apps. Returns a status line. */

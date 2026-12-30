@@ -95,7 +95,7 @@ A map that follows the car, in the frame in the middle of the driver's screen. C
 
 ### Hide the car's original map (optional)
 
-Set the permission to hide the original map on the C5 App install web page while the cable is plugged in. Then turn **C5 App → System (ระบบ) → Hide the stock car map (ซ่อนแผนที่เดิมของรถ)** on or off. If the permission cannot be set, skip this step
+Set the permission to hide the original map on the C5 App install web page while the cable is plugged in. Then turn **C5 App → System (ระบบ) → Hide the stock car map (ซ่อนแผนที่เดิมของรถ)** on or off. Google's map does not need this. Set the permission before you sign in to Google: Android refuses once the car has an account. If it cannot be set, skip this step. If the original map comes back after the car restarts, turn the switch on again
 
 > **Limits:** C5 App's own map has no navigation route (see the way from the turn card, or turn on `Google map` (`แผนที่ Google`)). The OpenStreetMap map needs internet
 

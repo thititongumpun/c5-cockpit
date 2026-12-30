@@ -2,9 +2,23 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `Update now` (`อัปเดตเลย`) in the `New C5 App version` (`มี C5 App รุ่นใหม่`) box
 
-## 0.2.29977030: Choose the language, and YouTube on the music card
+## 0.2.29977260: Google's map stays above the car's own map
 
 30 Dec 2026 · latest version
+
+### Fixed
+
+- **The car's own map covered Google's map on the driver display** Google's map is now on top. You do not need to hide the car's map
+- **Before service** It also shows the car's own maps again if C5 App hid them
+- **No map after the car's map app was removed** C5 App brings the map back by itself
+
+### Improved
+
+- **Google's map fills the driver display** Without a route it fills the whole display, and the whole round window. When you hold O to change the size, the display is dark for about 1 second first
+
+## 0.2.29977030: Choose the language, and YouTube on the music card
+
+30 Dec 2026
 
 ### New
 

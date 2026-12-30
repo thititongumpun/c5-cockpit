@@ -47,7 +47,7 @@ internal object Report {
         "perms" to Telemetry.perms(c, MicrogCheck.read(c).granted),
         "switches" to linkedMapOf("tbt" to Prefs.tbt(c), "gaugeMap" to Prefs.gaugeMap(c), "googleMap" to Prefs.googleMap(c), "clusterMusic" to Prefs.clusterMusic(c),
             "dmsAuto" to Prefs.dmsAuto(c), "autoLaunch" to Prefs.autoLaunch(c)),
-        "cluster" to linkedMapOf("google" to MapSpikeService.googleShown, "last" to GoogleCluster.last),
+        "cluster" to linkedMapOf("google" to MapSpikeService.googleShown, "last" to GoogleCluster.last, "stockMap" to DeviceOwner.stockMaps(c).joinToString(",")),
         "crash" to try { File(c.filesDir, CRASH_FILE).takeIf { it.exists() }?.readText() } catch (_: Exception) { null })
 
     /** Pure. */

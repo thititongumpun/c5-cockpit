@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GRANTS, INSTALL_CMD, MICROG_PATH_CMD, MICROG_PKG, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, parseOwner, sha256Hex, CHECKS } from "./commands";
+import { ACCOUNTS_CMD, accountTypes, ownerBlockedByAccount, GRANTS, INSTALL_CMD, MICROG_PATH_CMD, MICROG_PKG, OWNER_SET_CMD, OWNER_STATE_CMD, grantsFor, installSucceeded, isAllowed, isPushAllowed, parseDumpsys, parseOwner, sha256Hex, CHECKS } from "./commands";
 
 describe("isAllowed", () => {
   it("rejects anything outside the list", () => {
@@ -40,6 +40,15 @@ describe("device owner (plan 112)", () => {
     expect(parseOwner("Current Device Policy Manager state:\n  Profile Owner (User 10):\n    package=com.example.other")).toBe("other");
     expect(parseOwner("Current Device Policy Manager state:\n  Device Owner:\n    admin=unknown\n  Profile Owner (User 10):\n    package=app.ojapp")).toBe("unknown");
     expect(parseOwner("Permission Denial: can't dump device_policy")).toBe("unknown");
+  });
+});
+
+describe("device owner refused", () => {
+  it("reads Android's account refusal and shows account types without names", () => {
+    expect(isAllowed(ACCOUNTS_CMD)).toBe(true);
+    expect(ownerBlockedByAccount("java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device")).toBe(true);
+    expect(ownerBlockedByAccount("Success: Device owner set to package app.ojapp")).toBe(false);
+    expect(accountTypes("  Accounts: 2\n    Account {name=driver one, type=com.google}\n    Account {name=a, b, type=com.google}\n    Account {name=car, type=com.desay.account}\n")).toEqual(["com.google", "com.desay.account"]);
   });
 });
 

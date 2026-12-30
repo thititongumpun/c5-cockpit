@@ -44,7 +44,7 @@ class EditionGateTest {
         "CarProbe.kt" to listOf("if (ttsWatch != null || Edition.PUBLIC) return"),
         "VoiceKey.kt" to listOf("if (Edition.PUBLIC || !Prefs.voiceKey(ctx)) return"),
         "MainSetupFlows.kt" to listOf("if (Edition.PUBLIC || Backup.restoreChecked) return"),
-        "ServiceMode.kt" to listOf("val up = if (Edition.PUBLIC) null else {", "if (!Edition.PUBLIC) step(out, \"แสดงแผนที่เดิมของรถ\")", "if (up != null) step(out, \"สำรองข้อมูลขึ้นคลาวด์\")"),
+        "ServiceMode.kt" to listOf("val up = if (Edition.PUBLIC) null else {", "if (up != null) step(out, \"สำรองข้อมูลขึ้นคลาวด์\")"),
         "LowBattAlert.kt" to listOf("val voice = !Edition.PUBLIC && "),
         "NotifProbeService.kt" to listOf("if (!Edition.PUBLIC) Thread { CarProbe.probePackages(this) }.start()", "if (!Edition.PUBLIC) { // public: hash only"),
         "WifiWatch.kt" to listOf("if (!Edition.PUBLIC) for (d in longArrayOf(8_000, 45_000)) main.postDelayed({ netTest(n) }, d)"),

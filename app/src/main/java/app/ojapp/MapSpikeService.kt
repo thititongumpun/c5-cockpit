@@ -34,6 +34,7 @@ import android.webkit.WebViewClient
  */
 class MapSpikeService : Service() {
     private var wm: WindowManager? = null
+    private var root: android.widget.FrameLayout? = null
     private var web: WebView? = null
     private var anchor: Location? = null
     private var anchorDist: Int? = null
@@ -78,7 +79,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                 navOn = current.active
                 web?.let(::pushNav)
                 if (navOn) retryGoogle()
-                if (googleShown) GoogleCluster.onFull(this) // the box is taller without a route
+                GoogleCluster.onFull() // the box is taller without a route
             }
         }
     }
@@ -195,8 +196,10 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0 // map.html places the map in the gauge box or full screen
         }
         web = w
+        val frame = android.widget.FrameLayout(ctx).apply { addView(GoogleCluster.createView(ctx)); addView(w) } // Google's map under our page
+        root = frame
         val winMgr = ctx.getSystemService(WindowManager::class.java)
-        winMgr.addView(w, lp)
+        winMgr.addView(frame, lp)
         wm = winMgr
         val lm = getSystemService(LocationManager::class.java)
         lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 300L, 0f, gps, Looper.getMainLooper())
@@ -286,6 +289,13 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                         startupMap.stop()
                         return
                     }
+                    // the car closes the map box when its map app goes, and sends no status=0 (car, 2026-12-30)
+                    Intent.ACTION_PACKAGE_REMOVED -> {
+                        if (openedBox && i.data?.schemeSpecificPart in DeviceOwner.NATIVE_MAPS) main.postDelayed({
+                            if (openedBox && web != null) { log("stock map gone: box again"); GaugeBox.close(c); startupMap.start(Prefs.gaugeMapFullOnStart(c)); GaugeBox.open(c) }
+                        }, 3000)
+                        return
+                    }
                 }
                 val status = i.getIntExtra("map_status", -1)
                 val area = if (i.hasExtra("map_area")) i.getIntExtra("map_area", 0) else null
@@ -315,6 +325,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_SCREEN_OFF)
             })
+            registerReceiver(receiver, IntentFilter(Intent.ACTION_PACKAGE_REMOVED).apply { addDataScheme("package") })
         }
     }
 
@@ -332,7 +343,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         full = f
         log("fullscreen=$f src=$src")
         web?.let(::pushFull)
-        if (googleShown) GoogleCluster.onFull(this)
+        GoogleCluster.onFull()
     }
 
     // the page may still be loading (setFull undefined): onFix retries until JS confirms
@@ -596,12 +607,12 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         sentSearchVersion = -1
         sentParkJs = null
         try { getSystemService(LocationManager::class.java).removeUpdates(gps) } catch (_: Throwable) {}
-        val w = web; val m = wm
+        val w = web; val m = wm; val r = root
         logProc?.stop(); logProc = null; speedWatch?.stop(); speedWatch = null; canSpeedKmh = null; canSpeedAt = 0L; smoothPos = null; lastSpeedSrc = null; main.removeCallbacks(applyFull); if (!meterSeen) full = false; sentFull = null
         meterRx?.let { try { unregisterReceiver(it) } catch (_: Throwable) {} }; meterRx = null
-        web = null; wm = null; anchor = null; anchorDist = null; sentArrowHash = "unset"; sentThen = "unset"; sentDark = null; sentCarIcon = null; sentCarColor = null; sentJvBg = null
+        web = null; wm = null; root = null; anchor = null; anchorDist = null; sentArrowHash = "unset"; sentThen = "unset"; sentDark = null; sentCarIcon = null; sentCarColor = null; sentJvBg = null
         if (w != null) {
-            try { m?.removeView(w) } catch (_: Throwable) {}
+            try { m?.removeView(r); r?.removeView(w) } catch (_: Throwable) {}
             try { w.destroy() } catch (_: Throwable) {}
         }
     }
@@ -709,7 +720,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         private var current: MapSpikeService? = null // main thread only
         /** #106: the ระยะมองแผนที่ setting changed: redraw at once with the last fix (main thread). */
         fun rangeChanged() { current?.let { s -> s.lastLoc?.let(s::onFix) } }
-        private val PAGE_BG = Color.rgb(11, 15, 23)
+        internal val PAGE_BG = Color.rgb(11, 15, 23)
         fun full() = current?.full == true
         fun nav() = current?.navOn == true
         /** Our page covers display 2: true = it shows only the turn sign over Google's map ([GoogleCluster]), false = our own map. Main thread. */
