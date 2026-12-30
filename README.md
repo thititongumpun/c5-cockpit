@@ -1,38 +1,35 @@
 # C5 App
 
-แอปเสริมสำหรับจอกลาง Omoda C5 (Android 11) ใช้หน้าปัดและจอกลางของรถได้มากขึ้น ไม่ต้องใช้ API key และไม่ส่ง log ออกจากรถ ส่งรายงานเฉพาะตอนกด `แจ้งปัญหา` ร้าน C5 บันทึกรุ่นจอและรุ่นซอฟต์แวร์ของจอ ไม่รู้ว่าคุณเป็นใคร (รายละเอียดในหน้า "เปิดร้าน C5")
+C5 App adds Google Maps directions, maps and music information to the instrument cluster of the Omoda C5. It runs on the car’s Android 11 head unit and needs no API key.
 
-An add-on app for the Omoda C5 head unit (Android 11). No API key needed, no logs leave the car. A report is sent only when you press `Report a problem`. The C5 Store records the head unit model and its software version, not who you are (details on the "Open the C5 Store" page). Guides are in Thai.
+Logs stay in the car. The app sends a report only when you select **Report a problem**. The [C5 Store](docs/03-store-key.en.md) records the head unit model and software version without identifying you.
 
-## ทำอะไรได้บ้าง
+## What it can do
 
-- การ์ดเลี้ยวของ Google Maps บนหน้าปัด
-- แผนที่บนหน้าปัด (OpenStreetMap หรือแผนที่ออฟไลน์) และซ่อนหรือคืนแผนที่เดิมของรถจาก C5 App
-- เพลงที่กำลังเล่นบนหน้าปัด
-- ปิด DMS (กล้องจับตาคนขับ) เองเมื่อรถพร้อมขับ
-- ปุ่ม Favorite → กล้อง 360
-- ท่าปัดหลายนิ้ว สั่งแอร์ พัดลม และอื่น ๆ
-- บันทึกทริป (ระยะทาง พลังงาน ค่าไฟ)
-- หน้าต่างลอย แบ่งจอ และวงทางลัด
-- โหมดก่อนเข้าศูนย์ (ปิดทุกอย่างของแอปก่อนส่งรถเข้าศูนย์)
+- Show the next turn from Google Maps on the instrument cluster.
+- Display OpenStreetMap or an offline map on the cluster, and hide or restore the car’s built-in map.
+- Show the current track on the cluster.
+- Automatically turn off the driver monitoring system (DMS) camera when the car is ready to drive.
+- Open the 360° camera with the Favorite button.
+- Control the air conditioning, fan and more with multi-finger swipes.
+- Track distance, energy use and electricity costs for each trip.
+- Use floating windows, split screen and a shortcut bubble on the centre display.
+- Disable all C5 App features with **Before service** mode before taking the car in for service.
 
-## เริ่มใช้
+## Getting started
 
-1. [ติดตั้ง](docs/01-install.md)
-2. [ฟีเจอร์และวิธีใช้](docs/02-features.md)
-3. [เปิดร้าน C5](docs/03-store-key.md)
+1. Open the [setup page](https://thititongumpun.github.io/c5-cockpit/) or read the [installation guide](docs/01-install.md) (in Thai).
+2. [Explore the features](docs/02-features.en.md).
+3. [Open the C5 Store](docs/03-store-key.en.md).
 
-หน้าเว็บติดตั้ง / Setup page: `https://thititongumpun.github.io/c5-cockpit/` (GitHub Pages ของ repo นี้)
+You can download any APK version from [Releases](../../releases). The app checks for updates there automatically.
 
-APK ทุกรุ่นอยู่ที่ [Releases](../../releases) แอปเช็คอัปเดตจากที่นี่เอง
+**Compatibility** — C5 App has been tested on one Omoda C5 Ultimate. Other models or software versions may behave differently.
 
-ทดสอบบน Omoda C5 Ultimate คันเดียว รถรุ่นอื่นหรือซอฟต์แวร์รุ่นอื่นอาจไม่เหมือนกัน
-Tested on one Omoda C5 Ultimate only.
+## Credit
 
-## ขอบคุณ / Credit
-
-วิธีเปิด ADB และติดตั้งแอปเข้ารถ เรียนรู้จาก JApp: https://japp.cloud/th/tutorial/
+We learned how to enable ADB and install apps on the head unit from the [JApp tutorial](https://japp.cloud/en/tutorial/?car=c5).
 
 ## License
 
-GPL-3.0, see [LICENSE](LICENSE). ใช้ด้วยความเสี่ยงของคุณเอง ไม่มีการรับประกันใด ๆ / No warranty.
+Licensed under [GPL-3.0](LICENSE). Use at your own risk. No warranty is provided.
