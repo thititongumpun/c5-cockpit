@@ -24,9 +24,10 @@ object GoogleCluster {
     private const val MAX_STARTS = 3
     private const val FULL_H = 656 // of 720: the car draws its assist icons over the lowest 64 px, right on Google's arrival bar (owner photo 2026-12-28); map.html fills them
     // The box is a round window on the real display (owner photo 2026-12-28): only y 120-570 shows, and the car's own hint and music card cover y 445 and below.
-    // So Google's caption bar (42 px) ends at 120 and its arrival bar ends at 445; map.html fills the rest.
+    // So Google's caption bar (42 px) ends at 120 and, while Maps guides, its arrival bar ends at 445; map.html fills the rest.
     private const val BOX_TOP = 78
     private const val BOX_BOTTOM = 445
+    private const val BOX_END = 570 // without a route there is no arrival bar: the map fills the round window (owner photo 2026-12-30)
 
     internal enum class Step { OPEN, SHOW, KEEP, GIVE_UP }
 
@@ -52,7 +53,7 @@ object GoogleCluster {
         }
     }
 
-    /** The cluster changed between box and full screen (hold O). */
+    /** The cluster changed between box and full screen (hold O), or guidance began or ended. */
     fun onFull(c: Context) {
         val r = run
         tasks(c.applicationContext) { app, dump -> if (r == run && onTop(dump)) log(app, "fit", place(app, dump)) }
@@ -104,12 +105,15 @@ object GoogleCluster {
         val centre = taskOn(dump, 0)
         am.moveTaskToFront(taskOn(dump, DISPLAY, ACTIVITY)!!, 0, options())
         centre?.let { am.moveTaskToFront(it, 0) }
-        "full=${MapSpikeService.full()} centre=$centre"
+        "full=${MapSpikeService.full()} nav=${MapSpikeService.nav()} centre=$centre"
     } catch (t: Throwable) { "failed: $t" }
+
+    /** Lower edge of Google's window in the box. Pure. */
+    internal fun boxBottom(nav: Boolean) = if (nav) BOX_BOTTOM else BOX_END
 
     /** Floating also when full: a task once floating stays floating on this ROM (#63). Android then draws a caption bar with buttons on it and keeps it on the display: map.html covers it. */
     private fun options(): Bundle {
-        val r = if (MapSpikeService.full()) Rect(0, 0, 1920, FULL_H) else Rect(Prefs.GAUGE_X, BOX_TOP, Prefs.GAUGE_X + Prefs.GAUGE_W, BOX_BOTTOM)
+        val r = if (MapSpikeService.full()) Rect(0, 0, 1920, FULL_H) else Rect(Prefs.GAUGE_X, BOX_TOP, Prefs.GAUGE_X + Prefs.GAUGE_W, boxBottom(MapSpikeService.nav()))
         return ActivityOptions.makeBasic().setLaunchDisplayId(DISPLAY).setLaunchBounds(r).toBundle().apply { putInt("android.activity.windowingMode", 5) } // WINDOWING_MODE_FREEFORM
     }
 

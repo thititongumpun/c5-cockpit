@@ -142,7 +142,8 @@
   .signs #v::before{content:"";position:absolute;left:0;top:0;width:100%;height:42px;background:#0b0f17} /* Android's caption bar (42 dp) on Google's floating window */
   .signs .full #v::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:64px;background:#0b0f17} /* GoogleCluster.FULL_H: Google's map ends above the car's own icons */
   .signs body:not(.full) #v::before{height:120px} /* the box: GoogleCluster.BOX_TOP + the caption bar */
-  .signs body:not(.full) #v::after{content:"";position:absolute;left:0;top:445px;width:100%;bottom:0;background:#0b0f17} /* GoogleCluster.BOX_BOTTOM: under the car's own hint */
+  .signs body.nav:not(.full) #v::after{content:"";position:absolute;left:0;top:445px;width:100%;bottom:0;background:#0b0f17} /* GoogleCluster.BOX_BOTTOM while Maps guides: under the car's own hint. Without a route Google's map goes on to the round window's edge */
+  .signs body.light.nav:not(.full) #v::after{background:#e8eaed} /* day: near Google's land colour, not a dark block under a light map */
   .signs body:not(.full) #turn{transform:translate(-50%,-50%) scale(.8)}
   .signs #turn.near #lanes{top:100%;bottom:auto;margin:8px 0 0;transform-origin:50% 0} /* the sign stays above the car here */
   #jv-bar i{display:block;font:400 19px/1.2 system-ui,"Noto Sans Thai",sans-serif;opacity:.85;overflow:hidden;text-overflow:ellipsis}
@@ -227,6 +228,8 @@ function fit() {
 }
 // called from MapSpikeService when the cluster enters (true) or leaves (false) full screen
 function setFull(f) { document.body.classList.toggle('full', f); fit(); }
+// called from MapSpikeService: Maps guides (true) or there is no route (false)
+function setNav(on) { document.body.classList.toggle('nav', on); }
 // called from MapSpikeService: Google's map is under the page (true) or ours is the map (false); without its layer the hidden map loads no tiles
 var signs = false;
 function setSigns(on) {

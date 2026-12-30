@@ -35,4 +35,9 @@ Display #0 (activities from top to bottom):
         assertEquals(GoogleCluster.Step.GIVE_UP, next(readable = false))
         assertEquals("one failed read", GoogleCluster.Step.KEEP, next(readable = false, shown = true))
     }
+
+    @Test fun theBoxFillsTheRoundWindowUnlessMapsGuides() {
+        assertEquals("no route: down to the round window's lower edge", 570, GoogleCluster.boxBottom(nav = false))
+        assertEquals("guiding: the arrival bar ends above the car's own hint", 445, GoogleCluster.boxBottom(nav = true))
+    }
 }

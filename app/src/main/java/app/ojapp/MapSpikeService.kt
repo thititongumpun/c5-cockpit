@@ -55,6 +55,7 @@ class MapSpikeService : Service() {
     private var fullSize = android.graphics.Point(1920, 720)
     private var full = false
     private var sentFull: Boolean? = null
+    private var sentNav: Boolean? = null
     private var sentEvVersion = -1
     private var sentEvFilter: EvFilter? = null
     private var sentRouteVersion = -1
@@ -73,7 +74,12 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             if (!snap.active || snap === NavState.current) RouteLine.updateParking(parking, snap)
             val current = NavState.current
             if (!current.active || current.rerouting) web?.let { pushJunction(it, null, -1f) }
-            if (current.active != navOn) { navOn = current.active; if (navOn) retryGoogle() }
+            if (current.active != navOn) {
+                navOn = current.active
+                web?.let(::pushNav)
+                if (navOn) retryGoogle()
+                if (googleShown) GoogleCluster.onFull(this) // the box is taller without a route
+            }
         }
     }
     // parking near the confirmed destination in the last 2,000 m: one Worker lookup per approach, the page gets coordinates only
@@ -336,6 +342,13 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         w.evaluateJavascript("window.setFull?(setFull($f),1):0") { r -> if (r != "1" && web === w) sentFull = null }
     }
 
+    /** Maps guides: in the box Google's window is shorter then and the page fills the strip under it. Retried like [pushFull]. */
+    private fun pushNav(w: WebView) {
+        if (navOn == sentNav) return
+        val n = navOn; sentNav = n
+        w.evaluateJavascript("window.setNav?(setNav($n),1):0") { r -> if (r != "1" && web === w) sentNav = null }
+    }
+
     /** Google's map is on the driver display: the page above it is see-through and keeps only the turn sign. The page confirms first, so there is never a hole in our own map. */
     private fun pushSigns(w: WebView) {
         val on = googleShown
@@ -539,6 +552,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
             w.evaluateJavascript("window.setCarColor?(setCarColor(${ExtrasJson.quote(CarIcon.COLORS.getValue(carColor))}),1):0") { r -> if (r != "1" && web === w) sentCarColor = null }
         }
         pushFull(w)
+        pushNav(w)
         if (EvStations.wanted(this)) EvStations.onLocation(this, l.latitude, l.longitude)
         pushEv()
         val smoothSpd = smoothSpeedMs(canSpeedKmh, canSpeedAt, android.os.SystemClock.elapsedRealtime(), l.hasSpeed(), l.speed)
@@ -697,6 +711,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
         fun rangeChanged() { current?.let { s -> s.lastLoc?.let(s::onFix) } }
         private val PAGE_BG = Color.rgb(11, 15, 23)
         fun full() = current?.full == true
+        fun nav() = current?.navOn == true
         /** Our page covers display 2: true = it shows only the turn sign over Google's map ([GoogleCluster]), false = our own map. Main thread. */
         var googleShown = false
             private set

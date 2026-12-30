@@ -2,9 +2,17 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `Update now` (`อัปเดตเลย`) in the `New C5 App version` (`มี C5 App รุ่นใหม่`) box
 
-## 0.2.29976900: Report a problem
+## 0.2.29976980: Google's map fills the round window
 
 30 Dec 2026 · latest version
+
+### Fixed
+
+- **Google's map on the driver display fills the circle** Without a route the map reaches the lower edge of the round window. During guidance the strip at the bottom stays for the turn sign, as before. Still to be confirmed in the car.
+
+## 0.2.29976900: Report a problem
+
+30 Dec 2026
 
 ### New
 
