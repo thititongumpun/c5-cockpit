@@ -2,9 +2,17 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `Update now` (`อัปเดตเลย`) in the `New C5 App version` (`มี C5 App รุ่นใหม่`) box
 
-## 0.2.29976100: C5 App speaks English
+## 0.2.29976900: Report a problem
 
 30 Dec 2026 · latest version
+
+### New
+
+- **Report a problem** At System (ระบบ) → `Report a problem` (`แจ้งปัญหา`), pick a topic and send it to the developer. You can read what is sent first. No location and no account is sent. This screen is in Thai, English, Vietnamese and Malay
+
+## 0.2.29976100: C5 App speaks English
+
+30 Dec 2026
 
 ### New
 

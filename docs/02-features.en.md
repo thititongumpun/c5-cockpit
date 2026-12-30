@@ -252,6 +252,15 @@ Turns off everything that C5 App changed in the car, before you send the car to 
 
 > **Limits:** The app itself stays in the car. If you also want to remove the app, remove it yourself after pressing `Before service` (`ก่อนเข้าศูนย์`)
 
+## Report a problem
+
+- **What it does:** Sends a report to the developer. This screen is in Thai, English, Vietnamese or Malay, following the car's language
+- **Where:** System (ระบบ) → `Report a problem` (`แจ้งปัญหา`). Pick a topic, add a few words if you like, press `Send` (`ส่ง`)
+- **What is sent:** Car model and software version, language, screen sizes, versions of the related apps, free space, permissions, the main switches, the state of the driver's screen map, where the app last crashed, and the words you typed. Press `See what is sent` (`ดูข้อมูลที่ส่ง`) to read it first
+- **Not sent:** Location, routes, trips, Wi-Fi names, accounts and logs
+- **After sending:** You get an 8-character code. To follow up, open an issue on GitHub and give the code. Reports are kept for up to 90 days
+- **Limits:** Needs an internet connection
+
 ## Features that use an API (developer version)
 
 This group of features must call outside services that cost money, so they exist only in the version that the developer uses. The version downloaded from this website does not have them yet, and you cannot enter your own API key yet

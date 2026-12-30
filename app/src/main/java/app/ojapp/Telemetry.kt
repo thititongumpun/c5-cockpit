@@ -61,6 +61,18 @@ object Telemetry {
 
     private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
+    /** Shared by the boot row and a problem report. */
+    internal fun perms(c: Context, microgLoc: Boolean) = linkedMapOf(
+        "logs" to granted(c, "android.permission.READ_LOGS"),
+        "loc" to granted(c, "android.permission.ACCESS_FINE_LOCATION"),
+        "bgloc" to granted(c, "android.permission.ACCESS_BACKGROUND_LOCATION"),
+        "overlay" to Settings.canDrawOverlays(c),
+        "notif" to NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName),
+        "a11y" to (Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("app.ojapp/") == true),
+        "dump" to granted(c, "android.permission.DUMP"),
+        "secure" to granted(c, "android.permission.WRITE_SECURE_SETTINGS"),
+        "microgLoc" to microgLoc)
+
     private fun write(c: Context, event: String, fields: Map<String, Any?>) =
         ProbeLog.post(c, event, fields)
 
@@ -72,6 +84,7 @@ object Telemetry {
             val prev = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { t, e ->
                 // synchronous: the process dies right after this returns
+                Report.saveCrash(c, e)
                 try { ProbeLog.append(c, ProbeJson.row(System.currentTimeMillis(), "crash", linkedMapOf("thread" to t.name, "error" to android.util.Log.getStackTraceString(e).take(4000)))) } catch (_: Throwable) {}
                 prev?.uncaughtException(t, e)
             }
@@ -88,22 +101,12 @@ object Telemetry {
             Thread {
                 try {
                     val mg = MicrogCheck.check(c, "boot:$reason")
-                    val a11y = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)?.contains("app.ojapp/") == true
                     val f = linkedMapOf<String, Any?>(
                         "ver" to BuildConfig.VERSION_NAME, "code" to BuildConfig.VERSION_CODE, "reason" to reason,
                         "up" to SystemClock.elapsedRealtime(),
                         "webview" to try { WebView.getCurrentWebViewPackage()?.versionName } catch (_: Throwable) { null },
                         "free_mb" to (StatFs(c.filesDir.path).availableBytes shr 20),
-                        "perms" to linkedMapOf(
-                            "logs" to granted(c, "android.permission.READ_LOGS"),
-                            "loc" to granted(c, "android.permission.ACCESS_FINE_LOCATION"),
-                            "bgloc" to granted(c, "android.permission.ACCESS_BACKGROUND_LOCATION"),
-                            "overlay" to Settings.canDrawOverlays(c),
-                            "notif" to NotificationManagerCompat.getEnabledListenerPackages(c).contains(c.packageName),
-                            "a11y" to a11y,
-                            "dump" to granted(c, "android.permission.DUMP"),
-                            "secure" to granted(c, "android.permission.WRITE_SECURE_SETTINGS"),
-                            "microgLoc" to mg.granted),
+                        "perms" to perms(c, mg.granted),
                         "prefs" to linkedMapOf("tbt" to Prefs.tbt(c), "gaugeMap" to Prefs.gaugeMap(c), "dmsAuto" to Prefs.dmsAuto(c), "autoUpload" to Prefs.autoUpload(c),
                             "clusterMusic" to Prefs.clusterMusic(c), "autoLaunch" to Prefs.autoLaunch(c), "autoLaunchApps" to Prefs.autoLaunchApps(c)))
                     if (healed) f["healed"] = true

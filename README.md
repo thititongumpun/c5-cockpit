@@ -1,8 +1,8 @@
 # C5 App
 
-แอปเสริมสำหรับจอกลาง Omoda C5 (Android 11) ใช้หน้าปัดและจอกลางของรถได้มากขึ้น ไม่ต้องใช้ API key และไม่ส่ง log ออกจากรถ ร้าน C5 บันทึกรุ่นจอและรุ่นซอฟต์แวร์ของจอ ไม่รู้ว่าคุณเป็นใคร (รายละเอียดในหน้า "เปิดร้าน C5")
+แอปเสริมสำหรับจอกลาง Omoda C5 (Android 11) ใช้หน้าปัดและจอกลางของรถได้มากขึ้น ไม่ต้องใช้ API key และไม่ส่ง log ออกจากรถ ส่งรายงานเฉพาะตอนกด `แจ้งปัญหา` ร้าน C5 บันทึกรุ่นจอและรุ่นซอฟต์แวร์ของจอ ไม่รู้ว่าคุณเป็นใคร (รายละเอียดในหน้า "เปิดร้าน C5")
 
-An add-on app for the Omoda C5 head unit (Android 11). No API key needed, no logs leave the car. The C5 Store records the head unit model and its software version, not who you are (details on the "Open the C5 Store" page). Guides are in Thai.
+An add-on app for the Omoda C5 head unit (Android 11). No API key needed, no logs leave the car. A report is sent only when you press `Report a problem`. The C5 Store records the head unit model and its software version, not who you are (details on the "Open the C5 Store" page). Guides are in Thai.
 
 ## ทำอะไรได้บ้าง
 

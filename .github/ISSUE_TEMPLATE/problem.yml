@@ -1,0 +1,22 @@
+name: แจ้งปัญหา / Report a problem
+description: Any language is fine.
+body:
+  - type: input
+    id: report
+    attributes:
+      label: รหัสรายงาน / Report code
+      description: In the car, ระบบ (System) → แจ้งปัญหา / Report a problem → Send. The code looks like AB23-CD45. Leave it empty if you could not send one.
+  - type: input
+    id: car
+    attributes:
+      label: รุ่นรถและประเทศ / Car model and country
+      placeholder: Omoda C5 EV, Malaysia
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: เกิดอะไรขึ้น / What happened
+      description: This page is public. Please do not post a photo that shows your home, your route or your number plate.
+    validations:
+      required: true

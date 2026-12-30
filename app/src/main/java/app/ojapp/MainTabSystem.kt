@@ -28,6 +28,7 @@ internal fun MainActivity.systemView() = screen {
         column(tr("Settings", "ตั้งค่า"), 0,
             perms,
             microgBtn,
+            if (Report.available()) button(false, { reportText().title }, { "" }) { reportProblem() } else null,
             owner(OwnerRow.AUTO_UPLOAD) { switchRow("Auto upload", { Prefs.autoUpload(context) }) { Prefs.setAutoUpload(context, !Prefs.autoUpload(context)); AutoUpload.kick("toggle") } },
             button(false, { tr("Storage", "พื้นที่เก็บ") }, { storage.storageNote }) { storage.inspectStorage() },
             owner(OwnerRow.BACKUP) { button(false, { "Backup" }, { Prefs.backupAt(context).let { if (it == 0L) "ยังไม่เคย" else java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale("th")).format(it) } }) {

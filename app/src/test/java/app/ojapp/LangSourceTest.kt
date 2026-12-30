@@ -26,6 +26,8 @@ class LangSourceTest {
         "FavKey.kt" to 5, "Ui.kt" to 1, "Freeform.kt" to 8, "HvacControl.kt" to 9,
         // theme names no screen shows
         "HomeTheme.kt" to 3,
+        // the report dialog's own table of four languages (ReportText.TH), not tr() pairs
+        "Report.kt" to 3,
     )
 
     /** Public files not converted yet: none left. */

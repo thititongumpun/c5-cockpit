@@ -32,6 +32,8 @@ object GoogleCluster {
 
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private var run = 0 // a newer start or stop ends the older loop
+    /** The last thing that happened, for a problem report. */
+    @Volatile internal var last: String? = null; private set
     private var starts = 0 // since Google's map last stayed for a whole WATCH_MS
 
     /** Maps Automotive is there; one too old or not from our store refuses the start, and our map stays. */
@@ -117,7 +119,10 @@ object GoogleCluster {
             ?.firstOrNull { it.trimStart().startsWith("* Hist ") && activity in it }
             ?.let { Regex(""" t(\d+)\b""").find(it)?.groupValues?.get(1)?.toInt() }
 
-    private fun log(c: Context, what: String, result: String) = ProbeLog.post(c, "map", linkedMapOf("msg" to "google cluster $what", "result" to result, "box" to GaugeBox.sent207))
+    private fun log(c: Context, what: String, result: String) {
+        last = "$what: $result"
+        ProbeLog.post(c, "map", linkedMapOf("msg" to "google cluster $what", "result" to result, "box" to GaugeBox.sent207))
+    }
 }
 
 /** Plain black page on the driver display, under our map: see [GoogleCluster.stop]. */

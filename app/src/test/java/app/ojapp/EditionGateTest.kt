@@ -23,6 +23,11 @@ class EditionGateTest {
         assertEquals("a new Worker caller: gate it for the public build, then list it here", WORKER, found)
     }
 
+    /** The public README promises it: a report leaves the car only from the dialog's own button. */
+    @Test fun onlyTheDialogSendsAReport() {
+        assertEquals(listOf("MainReportDialog.kt"), src.filter { "Report.send(" in it.readText() }.map { it.name })
+    }
+
     /** Every writer under files/probe is switched off in public. */
     @Test fun probeWritersAreGated() {
         src.filter { "\"probe" in it.readText() }.forEach { assertTrue("${it.name} writes probe/ without Edition.PUBLIC", "Edition.PUBLIC" in it.readText() || it.name == "Telemetry.kt") }

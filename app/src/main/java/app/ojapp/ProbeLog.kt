@@ -44,6 +44,8 @@ object ProbeLog {
         } catch (_: Throwable) {}
     }
 
+    fun day(ms: Long): String = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(ms))
+
     fun append(ctx: Context, line: String) {
         if (Edition.PUBLIC) return
         synchronized(LogUploader.fileLock) { appendLocked(ctx, line) }
