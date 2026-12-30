@@ -46,7 +46,8 @@ describe("features doc, Thai and English", () => {
     ...[...l.matchAll(/`([^`]+)`/g)].map((m) => m[1]),
   ].join(" | "));
   it("match line by line: headings, steps, notes, photos and button names", () => {
-    expect(shape(featuresEn)).toEqual(shape(featuresTh));
+    // English names the app's English label first, then the Thai one: `Store` (`เปิดร้าน`). Compare the Thai one.
+    expect(shape(featuresEn.replace(/`[^`]+` \((`[^`]+`)[^)]*\)/g, "$1"))).toEqual(shape(featuresTh));
   });
   it("use only photos that exist", () => {
     for (const src of images(featuresTh)) {
