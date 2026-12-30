@@ -38,7 +38,7 @@ The distance, the direction and the lane to use, from Google Maps, in front of t
 
 ![The C5 App home page: the switches Turn card (การ์ดเลี้ยว), Cluster map (แผนที่หน้าปัด) and Map always on (แผนที่หน้าปัดตลอด) are on the left](media/feat-cluster-switches.jpg)
 
-> **Limits:** You must grant `Notification access` and set the Maps language to Thai. Otherwise no distance is shown. Some arrows (for example some roundabouts) do not show yet
+> **Limits:** You must grant `Notification access`. Google Maps can be in Thai or English (English is still to be confirmed in the car). Some arrows (for example some roundabouts) do not show yet
 
 ## Google Maps on the centre screen
 
@@ -59,7 +59,15 @@ Google Maps made for car screens, from the C5 Store. It shows the car's battery 
 - You can choose the car icon and 3D buildings in Google Maps' settings
 - New versions of Google Maps come through the C5 Store: open the store and press `Update` (`อัปเดต`)
 
-> **Limits:** Needs internet. Charging station badges on the map are in the developer version only
+### Music card on the map
+
+- The song that plays shows as a card on the map, with its cover, title and previous, play or pause and next. It works with any music app and with YouTube
+- Without a route the card is under the search box. During guidance it folds and sits beside the arrival card, on the driver's side
+- YouTube: start the clip in YouTube, then go back to the map. The sound goes on and the card controls it. Still to be confirmed in the car. If a small video window appears, turn off picture-in-picture for YouTube
+- Choose the side, or hide the card, in Google Maps' settings → `Music card` (`การ์ดเพลง`)
+- C5 App needs `Notification access`
+
+> **Limits:** Needs internet. Charging station badges on the map are in the developer version only. Video apps other than YouTube do not show on the music card
 
 ## C5 App's own map on the driver's screen
 
@@ -252,9 +260,16 @@ Turns off everything that C5 App changed in the car, before you send the car to 
 
 > **Limits:** The app itself stays in the car. If you also want to remove the app, remove it yourself after pressing `Before service` (`ก่อนเข้าศูนย์`)
 
+## Language
+
+- **What it does:** Choose C5 App's language yourself, without changing the car's language
+- **Where:** System (ระบบ) → `Language` (`ภาษา`). Pick `Same as the car` (`ตามรถ`), `ไทย` or `English`
+- **Same as the car:** Thai when the car is set to Thai, English for any other language
+- **Limits:** The map on the driver's screen changes language at its next start. Google Maps keeps its own language. Still to be confirmed in the car
+
 ## Report a problem
 
-- **What it does:** Sends a report to the developer. This screen is in Thai, English, Vietnamese or Malay, following the car's language
+- **What it does:** Sends a report to the developer. This screen uses the language chosen under `Language` (`ภาษา`). With `Same as the car` (`ตามรถ`) it is also in Vietnamese and Malay
 - **Where:** System (ระบบ) → `Report a problem` (`แจ้งปัญหา`). Pick a topic, add a few words if you like, press `Send` (`ส่ง`)
 - **What is sent:** Car model and software version, language, screen sizes, versions of the related apps, free space, permissions, the main switches, the state of the driver's screen map, where the app last crashed, and the words you typed. Press `See what is sent` (`ดูข้อมูลที่ส่ง`) to read it first
 - **Not sent:** Location, routes, trips, Wi-Fi names, accounts and logs
