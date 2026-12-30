@@ -175,8 +175,9 @@
 <script src="protomaps-leaflet.js"></script>
 <script src="vec-style.js"></script>
 <script>
-// English unless the system is Thai; no navigator (node tests) = Thai
-function tx(en, th) { var l = typeof navigator !== 'undefined' && navigator.language; return l && l.slice(0, 2) !== 'th' ? en : th; }
+// English unless C5 App shows Thai (?lang=, the driver's choice or the system's language); no page address (node tests) = Thai
+function lang(search, system) { return (/[?&]lang=([a-z]+)/.exec(search || '') || [])[1] || (system || 'th').slice(0, 2); }
+function tx(en, th) { return lang(typeof location !== 'undefined' && location.search, typeof navigator !== 'undefined' && navigator.language) !== 'th' ? en : th; }
 // the "then" labels sit in the page as text beside an icon: swap the text node only
 if (tx(true, false)) ['turn-then', 'fg-then'].forEach(function (id) { document.getElementById(id).firstChild.nodeValue = 'Then'; });
 function olog(s) { console.log('ojlog ' + s); }

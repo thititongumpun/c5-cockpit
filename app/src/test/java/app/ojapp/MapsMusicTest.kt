@@ -75,10 +75,11 @@ class MapsMusicTest {
         assertTrue("says it is audio", MapsMusic.isMusicApp("com.apple.android.music", true, false))
         assertTrue("has a media browser", MapsMusic.isMusicApp("com.soundcloud.android", false, true))
         assertFalse(MapsMusic.isMusicApp("com.netflix.mediaclient", false, false))
-        listOf("app.ojapp", "com.google.android.apps.maps", "app.morphe.android.apps.maps", "app.morphe.android.apps.maps.automotive",
-            "com.google.android.youtube", "app.morphe.android.youtube", "app.revanced.android.youtube").forEach {
+        listOf("app.ojapp", "com.google.android.apps.maps", "app.morphe.android.apps.maps", "app.morphe.android.apps.maps.automotive").forEach {
             assertFalse(it, MapsMusic.isMusicApp(it, true, true))
         }
+        // owner 2026-12-30: YouTube too, for its sound while Maps stays in front
+        listOf("com.google.android.youtube", "app.morphe.android.youtube", "app.revanced.android.youtube").forEach { assertTrue(it, MapsMusic.isMusicApp(it, false, false)) }
     }
 
     @Test fun pausedCanResume() {

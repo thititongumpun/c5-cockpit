@@ -11,8 +11,8 @@ import java.net.URL
 import java.security.MessageDigest
 
 class VersionInfo(val code: Int, val name: String, val apk: String, val sha256: String, val notes: List<String> = emptyList(), val notesEn: List<String> = emptyList()) {
-    /** What the "new version" box lists: Thai when the system is Thai, else English; Thai too when the file has no English list. */
-    val shownNotes get() = if (java.util.Locale.getDefault().language == "th" || notesEn.isEmpty()) notes else notesEn
+    /** What the "new version" box lists: Thai when the app shows Thai, else English; Thai too when the file has no English list. */
+    val shownNotes get() = if (Lang.code() == "th" || notesEn.isEmpty()) notes else notesEn
 }
 /** A parsed version.json and where it came from: download the APK from the same base, with the bearer when auth. */
 class Found(val info: VersionInfo, val base: String, val auth: Boolean)

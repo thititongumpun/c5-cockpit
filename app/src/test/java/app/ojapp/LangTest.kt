@@ -14,4 +14,18 @@ class LangTest {
             }
         } finally { Locale.setDefault(was) }
     }
+
+    @Test fun theDriversChoiceBeatsTheSystem() {
+        val was = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("th", "TH"))
+            Lang.chosen = "en"; assertEquals("English", tr("English", "ไทย")); assertEquals("en", Lang.code("vi"))
+            Lang.chosen = "th"; Locale.setDefault(Locale.ENGLISH); assertEquals("ไทย", tr("English", "ไทย"))
+            Lang.chosen = null; assertEquals("English", tr("English", "ไทย")); assertEquals("vi", Lang.code("vi"))
+        } finally { Lang.chosen = null; Locale.setDefault(was) }
+    }
+
+    @Test fun onlyTheTwoLanguagesCanBeStored() {
+        assertEquals(listOf("th", "en", null, null, null), listOf("th", "en", "vi", "", null).map(Lang::known))
+    }
 }

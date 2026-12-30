@@ -6,7 +6,7 @@ import android.view.View
 import android.widget.TextView
 
 /** ระบบ → แจ้งปัญหา: topic, an optional line of text, what will be sent, then the code to quote. */
-internal fun MainActivity.reportText() = ReportText.of(resources.configuration.locales[0].language)
+internal fun MainActivity.reportText() = ReportText.of(Lang.code(resources.configuration.locales[0].language))
 
 internal fun MainActivity.reportProblem() {
     val t = reportText()

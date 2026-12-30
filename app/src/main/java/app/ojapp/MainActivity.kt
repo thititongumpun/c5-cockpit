@@ -62,6 +62,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        Lang.load(this) // a restored backup may have changed it
         requestWindowFeature(Window.FEATURE_NO_TITLE) // the title bar would cost a row of the no-scroll layout
         Updater.staleApks(cacheDir.list()?.toList() ?: emptyList(), BuildConfig.VERSION_CODE).forEach { File(cacheDir, it).delete() }
         Telemetry.start(this, "activity")

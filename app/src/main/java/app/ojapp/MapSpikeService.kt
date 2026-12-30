@@ -186,7 +186,7 @@ private var sentLimit: Int? = -1 // plan 078 speed limit sent to the page; -1 = 
                 }
             }
             offlineTiles = Prefs.offlineMap(this@MapSpikeService) && OfflineMap.current(this@MapSpikeService) != null
-            loadUrl("https://$ASSET_HOST/map.html" + if (offlineTiles) "?tiles=offline" else "")
+            loadUrl("https://$ASSET_HOST/map.html?lang=${Lang.code()}" + if (offlineTiles) "&tiles=offline" else "")
         }
         display.getRealSize(fullSize)
         val lp = WindowManager.LayoutParams(fullSize.x, fullSize.y, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,

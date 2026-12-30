@@ -27,7 +27,7 @@ class LangSourceTest {
         // theme names no screen shows
         "HomeTheme.kt" to 3,
         // the report dialog's own table of four languages (ReportText.TH), not tr() pairs
-        "Report.kt" to 3,
+        "Report.kt" to 3, "Lang.kt" to 1,
     )
 
     /** Public files not converted yet: none left. */

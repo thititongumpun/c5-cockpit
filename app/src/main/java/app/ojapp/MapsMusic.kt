@@ -48,10 +48,10 @@ object MapsMusic {
         fun supports(cmd: Cmd) = actions and cmd.bits != 0L
     }
 
-    /** Music only, the owner wants no video apps on the card: so not simply every media session. */
+    /** Music only, the owner wants no video apps on the card: so not simply every media session. YouTube is the one he does want (2026-12-30), for its sound. */
     fun isMusicApp(pkg: String, audioCategory: Boolean, hasMediaBrowser: Boolean): Boolean = when {
         pkg == "app.ojapp" || ".apps.maps" in pkg -> false
-        "youtube" in pkg && "youtube.music" !in pkg -> false
+        pkg.endsWith(".android.youtube") -> true
         else -> pkg in OwnDock.MUSIC || audioCategory || hasMediaBrowser
     }
 

@@ -2,9 +2,18 @@
 
 A new version appears in the car by itself when it is on Wi-Fi: press `Update now` (`อัปเดตเลย`) in the `New C5 App version` (`มี C5 App รุ่นใหม่`) box
 
-## 0.2.29976980: Google's map fills the round window
+## 0.2.29977030: Choose the language, and YouTube on the music card
 
 30 Dec 2026 · latest version
+
+### New
+
+- **Language** At System (ระบบ) → `Language` (`ภาษา`), pick `Same as the car` (`ตามรถ`), `ไทย` or `English` without changing the car's language. The map on the driver display follows at its next start. Still to be confirmed in the car.
+- **YouTube on the music card** A clip playing in YouTube shows on the map's music card with its title, channel and pause, play and next. Its sound goes on without YouTube in front. Start the clip in YouTube first. If a small video window appears, turn off picture-in-picture for YouTube. Still to be confirmed in the car.
+
+## 0.2.29976980: Google's map fills the round window
+
+30 Dec 2026
 
 ### Fixed
 

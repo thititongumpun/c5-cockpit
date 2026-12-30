@@ -27,6 +27,9 @@ object Prefs {
     fun serviceSnapshot(c: Context): String? = p(c).getString("serviceSnapshot", null)
     fun setServiceSnapshot(c: Context, json: String?) { p(c).edit().putString("serviceSnapshot", json).commit() }
     fun tbt(c: Context) = p(c).getBoolean("tbt", true)
+    /** The app's language by the driver's choice: "th", "en", or none = the car's ([Lang]) */
+    fun lang(c: Context) = p(c).getString("lang", null)
+    fun setLang(c: Context, code: String?) = p(c).edit().putString("lang", code).commit()
     fun setTbt(c: Context, on: Boolean) = p(c).edit().putBoolean("tbt", on).apply()
     fun tbtSession(c: Context) = p(c).getBoolean("tbtSession", false)
     fun setTbtSession(c: Context, on: Boolean) = p(c).edit().putBoolean("tbtSession", on).commit()

@@ -37,7 +37,7 @@ object Ui {
     private val ERR_EN = Regex("could not|not found|no permission|timed out|cannot|denied", RegexOption.IGNORE_CASE)
     /** What a status text means, for the banner's mark and colour. shortcut: keyword guess over our own English status texts; give the actions a real result type if it mislabels. */
     fun result(msg: String) = when {
-        ERR.containsMatchIn(msg) || (java.util.Locale.getDefault().language != "th" && ERR_EN.containsMatchIn(msg)) -> Result.ERROR
+        ERR.containsMatchIn(msg) || (Lang.code() != "th" && ERR_EN.containsMatchIn(msg)) -> Result.ERROR
         msg.trimEnd().let { it.endsWith("...") || it.endsWith("\u2026") } || msg.contains("recording") -> Result.BUSY
         else -> Result.OK
     }

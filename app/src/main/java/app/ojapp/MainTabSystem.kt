@@ -28,6 +28,7 @@ internal fun MainActivity.systemView() = screen {
         column(tr("Settings", "ตั้งค่า"), 0,
             perms,
             microgBtn,
+            button(false, { tr("Language", "ภาษา") }, { Lang.LABELS.first { it.first == Lang.chosen }.second ?: tr("Same as the car", "ตามรถ") }) { pickLanguage() },
             if (Report.available()) button(false, { reportText().title }, { "" }) { reportProblem() } else null,
             owner(OwnerRow.AUTO_UPLOAD) { switchRow("Auto upload", { Prefs.autoUpload(context) }) { Prefs.setAutoUpload(context, !Prefs.autoUpload(context)); AutoUpload.kick("toggle") } },
             button(false, { tr("Storage", "พื้นที่เก็บ") }, { storage.storageNote }) { storage.inspectStorage() },
@@ -60,4 +61,16 @@ internal fun MainActivity.systemView() = screen {
                 setStatus(ServiceMode.leave(this@systemView).lineSequence().first())
             },
         )
+}
+
+/** ระบบ → ภาษา: the car's language, Thai or English. The screen is built again; the map on the driver display follows at its next start. */
+internal fun MainActivity.pickLanguage() {
+    val codes = Lang.LABELS.map { it.first }
+    android.app.AlertDialog.Builder(this).setTitle(tr("Language", "ภาษา"))
+        .setSingleChoiceItems(Lang.LABELS.map { it.second ?: tr("Same as the car", "ตามรถ") }.toTypedArray(), codes.indexOf(Lang.chosen)) { d, i ->
+            d.dismiss()
+            if (codes[i] == Lang.chosen) return@setSingleChoiceItems
+            Prefs.setLang(this, codes[i]); Lang.load(this); recreate()
+        }
+        .setNegativeButton(tr("Cancel", "ยกเลิก"), null).show()
 }
